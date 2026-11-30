@@ -10,17 +10,22 @@ import {
   type CardCheck,
   type CardDetails,
   type CardTopUp,
+  confirmCardLink,
   type DollarCard,
   deleteDollarCard,
   getDollarCard,
   newDollarCard,
+  pullCardTopUp,
   reportCardTopUpSent,
   requestCardAccess,
   revealDollarCard,
+  setCardAutoTopUp,
   setDollarCard,
   startCardCheck,
+  startCardLink,
   startCardTopUp,
   topUpFee,
+  unlinkCard,
   withdrawFromCard,
 } from '@/lib/wallet/partners'
 import { checkedPay, moveProblem, wait } from '@/lib/wallet/signed'
@@ -36,7 +41,8 @@ import { useWallet } from './provider'
  *
  * It sits beside the Ren Card (a key on your wallet, under Keys): this one is a card number that
  * works anywhere online, filled from the wallet. A top-up is a transfer the wallet sends itself
- * (sponsored, with the top-up's memo), then reports by its hash.
+ * (sponsored, with the top-up's memo), then reports by its hash; or, once the card is linked to the
+ * wallet, Ren sends it with the card's own Tempo access key, which can pay only the card.
  */
 
 /** Something went wrong, in words; null when they only cancelled their passkey. */
@@ -1154,6 +1160,7 @@ function CardHome({
       {left === 0n ? (
         <p className="dcd-fine">You’ve topped up all of today’s {formatUsd(cap)}. More tomorrow.</p>
       ) : null}
+      <CardLink data={data} onChange={onChange} />
       <h2 className="dcd-section">On your card</h2>
       <ul className="dcd-activity">
         {(data.activity ?? []).length === 0 ? (
@@ -1200,6 +1207,245 @@ function CardHome({
   )
 }
 
+/** Auto top-up's choices: when the card is under one of these, add one of those. */
+const AUTO_BELOW = [5_000_000n, 10_000_000n, 25_000_000n]
+const AUTO_ADD = [10_000_000n, 20_000_000n, 50_000_000n]
+
+const shortDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+
+/** "in 5h", "in 40m": how long until a time, for when Tempo renews the day's limit. */
+function inAWhile(iso: string) {
+  const minutes = Math.max(1, Math.round((new Date(iso).getTime() - Date.now()) / 60_000))
+  return minutes >= 60 ? `in ${Math.round(minutes / 60)}h` : `in ${minutes}m`
+}
+
+/**
+ * Linking the card to the wallet, Tempo's pattern for a card program: Ren's card backend gets its
+ * own key, and the passkey authorizes it on Tempo once, with a daily limit, a scope that lets it
+ * pay only the card's funding address, and an expiry. Then a top-up needs nothing from the wallet,
+ * and auto top-up fills the card when it runs low. Tempo holds Ren to those bounds, not Ren.
+ */
+function CardLink({ data, onChange }: { data: DollarCard; onChange: (d: DollarCard) => void }) {
+  const { profile, signMessage, keys } = useWallet()
+  const [busy, setBusy] = useState<null | 'link' | 'unlink' | 'auto'>(null)
+  const [error, setError] = useState<string | null>(null)
+  const funding = data.funding
+  const auto = data.auto ?? null
+  const cap = BigInt(data.daily_topup)
+  const limit = funding?.linked
+    ? BigInt(funding.limit)
+    : cap + topUpFee(cap, data.topup_fee_bps ?? 50)
+  const [below, setBelow] = useState(auto ? BigInt(auto.below) : 10_000_000n)
+  const [add, setAdd] = useState(auto ? BigInt(auto.amount) : 20_000_000n)
+
+  const act = async (kind: 'link' | 'unlink' | 'auto', run: () => Promise<DollarCard>) => {
+    setBusy(kind)
+    setError(null)
+    try {
+      onChange(await run())
+    } catch (e) {
+      setError(problemOf(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const link = () =>
+    act('link', async () => {
+      if (!profile) throw new Error('Open your wallet first.')
+      const made = await startCardLink(profile.address, signMessage)
+      const hash = await keys.authorizeOnChain(made.authorize)
+      return confirmCardLink(profile.address, made.id, hash)
+    })
+
+  const unlink = () =>
+    act('unlink', async () => {
+      if (!profile || !funding?.linked) throw new Error('Your card isn’t linked.')
+      // Tempo revokes the key for good; then Ren forgets it.
+      const hash = funding.working ? await keys.revokeOnChain(funding.key_id) : undefined
+      return unlinkCard(profile.address, signMessage, hash)
+    })
+
+  const saveAuto = (on: boolean, nextBelow = below, nextAdd = add) =>
+    act('auto', async () => {
+      if (!profile) throw new Error('Open your wallet first.')
+      return setCardAutoTopUp(
+        profile.address,
+        signMessage,
+        on ? { below: nextBelow, amount: nextAdd } : null,
+      )
+    })
+
+  if (!funding) return null
+
+  if (!funding.linked || !funding.working)
+    return (
+      <section className="dcd-link" data-state="off" aria-label="Link to your wallet">
+        <div className="dcd-link-head">
+          <span className="dcd-link-mark">
+            <Icon name="key" size={18} />
+          </span>
+          <span>
+            <strong>{funding.linked ? 'Your link ended' : 'Top up without sending'}</strong>
+            <small>
+              {funding.linked
+                ? 'It was revoked on Tempo or ran its 30 days.'
+                : 'Link your card to your wallet, once.'}
+            </small>
+          </span>
+        </div>
+        <ul className="dcd-link-terms">
+          <li>
+            <span>Draws at most</span>
+            <strong>{formatUsd(limit)} a day</strong>
+          </li>
+          <li>
+            <span>Pays only</span>
+            <strong>Your card</strong>
+          </li>
+          <li>
+            <span>Lasts</span>
+            <strong>30 days, or until you unlink</strong>
+          </li>
+        </ul>
+        <p className="dcd-link-why">
+          <Icon name="shield" size={14} />
+          Tempo holds Ren to this, not Ren. The card’s key can’t pay anyone else.
+        </p>
+        <Problem text={error} />
+        <button
+          type="button"
+          className="pill pill-block"
+          data-tone="coral"
+          disabled={busy !== null}
+          onClick={() => void link()}
+        >
+          <span className="pill-label">
+            {busy === 'link'
+              ? 'Linking on Tempo…'
+              : funding.linked
+                ? 'Link again'
+                : 'Link with your passkey'}
+          </span>
+          <span className="pill-cap">
+            <Icon name="face" size={18} />
+          </span>
+        </button>
+      </section>
+    )
+
+  const remaining = funding.remaining === null ? null : BigInt(funding.remaining)
+  const fullDay = BigInt(funding.limit)
+  const lit =
+    remaining === null || fullDay === 0n ? BLOCKS : Number((remaining * BigInt(BLOCKS)) / fullDay)
+
+  return (
+    <section className="dcd-link" data-state="on" aria-label="Linked to your wallet">
+      <div className="dcd-link-head">
+        <span className="dcd-link-mark">
+          <Icon name="key" size={18} />
+        </span>
+        <span>
+          <strong>Linked to your wallet</strong>
+          <small>Top-ups need nothing from you</small>
+        </span>
+        <span className="dcd-link-chip">
+          <Icon name="shield" size={12} />
+          On Tempo
+        </span>
+      </div>
+      <div className="dcd-link-meter">
+        <p>
+          <span>Tempo lets it draw</span>
+          <strong>{remaining === null ? '—' : formatUsd(remaining)} more today</strong>
+        </p>
+        <div className="dcd-blocks">
+          {Array.from({ length: BLOCKS }, (_, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: ten fixed blocks of a meter
+            <i key={i} data-on={i < lit ? 'yes' : 'no'} />
+          ))}
+        </div>
+        <p>
+          <span>Pays only your card · until {shortDate(funding.expires_at)}</span>
+          <span>{funding.renews_at ? `Renews ${inAWhile(funding.renews_at)}` : ''}</span>
+        </p>
+      </div>
+      <div className="dcd-auto">
+        <div className="dcd-auto-row">
+          <span>
+            <strong>Auto top-up</strong>
+            <small>
+              {auto
+                ? `Adds ${formatUsd(BigInt(auto.amount))} when it drops under ${formatUsd(BigInt(auto.below))}`
+                : 'Fills your card when it runs low'}
+            </small>
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={auto !== null}
+            aria-label="Auto top-up"
+            className="dcd-switch"
+            data-on={auto ? 'yes' : 'no'}
+            disabled={busy !== null}
+            onClick={() => void saveAuto(auto === null)}
+          >
+            <i />
+          </button>
+        </div>
+        {auto ? (
+          <div className="dcd-auto-pick">
+            <p>When under</p>
+            <div>
+              {AUTO_BELOW.map((v) => (
+                <button
+                  key={v.toString()}
+                  type="button"
+                  data-on={BigInt(auto.below) === v ? 'yes' : 'no'}
+                  disabled={busy !== null}
+                  onClick={() => {
+                    setBelow(v)
+                    void saveAuto(true, v, add)
+                  }}
+                >
+                  {formatUsd(v)}
+                </button>
+              ))}
+            </div>
+            <p>Add</p>
+            <div>
+              {AUTO_ADD.filter((v) => v <= cap).map((v) => (
+                <button
+                  key={v.toString()}
+                  type="button"
+                  data-on={BigInt(auto.amount) === v ? 'yes' : 'no'}
+                  disabled={busy !== null}
+                  onClick={() => {
+                    setAdd(v)
+                    void saveAuto(true, below, v)
+                  }}
+                >
+                  {formatUsd(v)}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </div>
+      <Problem text={error} />
+      <button
+        type="button"
+        className="dcd-link-off"
+        disabled={busy !== null}
+        onClick={() => void unlink()}
+      >
+        {busy === 'unlink' ? 'Unlinking on Tempo…' : busy === 'auto' ? 'Saving…' : 'Unlink'}
+      </button>
+    </section>
+  )
+}
+
 /**
  * Onto the card, in two steps the person sees as one: the wallet asks (signed) and Ren names the
  * transfer; the wallet sends it, sponsored, with the top-up's memo; then Ren is told the hash and
@@ -1216,6 +1462,8 @@ function TopUp({
   onDone: (d: DollarCard) => void
 }) {
   const { profile, network, signMessage, sendToRen, balance } = useWallet()
+  /** Linked: Ren draws it with the card's key, in one step, and the wallet sends nothing. */
+  const linked = data.funding?.linked === true && data.funding.working
   const [typed, setTyped] = useState('20')
   const [busy, setBusy] = useState<null | 'asking' | 'sending' | 'filling'>(null)
   const [error, setError] = useState<string | null>(null)
@@ -1287,8 +1535,21 @@ function TopUp({
     await fill(order2)
   }
 
+  const draw = async () => {
+    if (!profile) return
+    setBusy('filling')
+    setError(null)
+    try {
+      onDone(await pullCardTopUp(profile.address, signMessage, value))
+    } catch (e) {
+      setBusy(null)
+      setError(moveProblem(e, 'The top-up didn’t go through. Nothing left your wallet.'))
+    }
+  }
+
   const go = async () => {
     if (!profile) return
+    if (linked && !sent && !changed) return draw()
     if (sent) return fill(sent)
     if (changed) return pay(changed.order)
     setBusy('asking')
@@ -1374,6 +1635,12 @@ function TopUp({
               : `${formatUsd(fee)} · you pay ${formatUsd(total)}`}
           </span>
         </p>
+        {linked ? (
+          <p className="dcd-from dcd-linked">
+            <Icon name="key" size={14} />
+            <span>Drawn with your card’s key. Nothing to send.</span>
+          </p>
+        ) : null}
         {changed ? (
           <p className="dcd-said">
             With the fee, this top-up comes to {formatUsd(changed.total)}, not {formatUsd(total)}.
@@ -1394,7 +1661,9 @@ function TopUp({
               : busy === 'sending'
                 ? 'Sending…'
                 : busy === 'filling'
-                  ? 'Filling your card…'
+                  ? linked
+                    ? 'Topping up…'
+                    : 'Filling your card…'
                   : sent
                     ? 'Check again'
                     : changed
@@ -1406,7 +1675,7 @@ function TopUp({
                           : `Top up ${formatUsd(value)}`}
           </span>
           <span className="pill-cap">
-            <Icon name={sent ? 'clock' : 'face'} size={18} />
+            <Icon name={sent ? 'clock' : linked ? 'bolt' : 'face'} size={18} />
           </span>
         </button>
       </div>

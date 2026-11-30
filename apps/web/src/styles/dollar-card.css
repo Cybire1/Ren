@@ -1548,3 +1548,263 @@ button.dcd-print:disabled {
     transform: translate(-50%, 0);
   }
 }
+
+/* Linked to your wallet: the card's own Tempo access key (CardLink). */
+.dcd-link {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 14px;
+  border-radius: 20px;
+  background: var(--surface);
+}
+
+.dcd-link-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dcd-link-head > span:nth-child(2) {
+  display: grid;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.dcd-link-head strong {
+  font-size: 0.9375rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.dcd-link-head small {
+  font-size: 0.75rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.dcd-link-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: var(--sunken);
+  color: var(--teal-light);
+}
+
+.dcd-link[data-state="on"] .dcd-link-mark {
+  background: var(--teal-deep);
+  color: var(--paper);
+}
+
+.dcd-link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--sunken);
+  color: var(--ink);
+  font-size: 0.6875rem;
+  font-weight: 750;
+}
+
+.dcd-link-terms {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 14px;
+  background: var(--sunken);
+}
+
+.dcd-link-terms li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  font-size: 0.8125rem;
+}
+
+.dcd-link-terms li + li {
+  border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.dcd-link-terms span {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.dcd-link-terms strong {
+  color: var(--ink);
+  font-weight: 750;
+  text-align: right;
+}
+
+.dcd-link-why {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 2px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.dcd-link-meter p {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.dcd-link-meter p strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.dcd-auto {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--sunken);
+}
+
+.dcd-auto-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dcd-auto-row > span {
+  display: grid;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.dcd-auto-row strong {
+  font-size: 0.875rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.dcd-auto-row small {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.dcd-switch {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 18%, transparent);
+  cursor: pointer;
+  transition: background 220ms var(--spring);
+}
+
+.dcd-switch i {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 260ms var(--spring);
+}
+
+.dcd-switch[data-on="yes"] {
+  background: var(--teal-deep);
+}
+
+.dcd-switch[data-on="yes"] i {
+  transform: translateX(18px);
+}
+
+.dcd-auto-pick {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.dcd-auto-pick p {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.dcd-auto-pick div {
+  display: flex;
+  gap: 6px;
+}
+
+.dcd-auto-pick button {
+  flex: 1;
+  padding: 7px 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    transform 160ms var(--spring),
+    background 200ms var(--spring);
+}
+
+.dcd-auto-pick button:active {
+  transform: scale(0.97);
+}
+
+.dcd-auto-pick button[data-on="yes"] {
+  background: var(--teal-deep);
+  color: var(--paper);
+}
+
+.dcd-link-off {
+  justify-self: center;
+  padding: 6px 12px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dcd-switch:focus-visible,
+.dcd-auto-pick button:focus-visible,
+.dcd-link-off:focus-visible {
+  outline: 2px solid var(--teal-light);
+  outline-offset: 2px;
+}
+
+.dcd-sheet .dcd-linked {
+  justify-content: flex-start;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+}

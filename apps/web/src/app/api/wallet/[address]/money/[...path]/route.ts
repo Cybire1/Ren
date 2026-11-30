@@ -3,13 +3,18 @@ import { failure, kovaPublic } from '@/lib/api'
 /**
  * The dollar card (the API's dollar-card routes), passed through from the browser. Only these
  * paths, so the route can't be used to reach anything else; every change is signed by the wallet
- * itself, and a top-up is paid by the wallet's own transfer on Tempo, reported by its hash.
+ * itself, and a top-up is paid by the wallet's own transfer on Tempo, reported by its hash, or, once
+ * the card is linked, by Ren with the card's funding key, which Tempo lets pay only the card.
  */
 const GET_PATHS = new Set(['dollar-card'])
 const POST_PATHS = new Set([
   'access-requests',
   'dollar-card/check',
   'dollar-card/top-up',
+  'dollar-card/top-up/pull',
+  'dollar-card/link',
+  'dollar-card/unlink',
+  'dollar-card/auto',
   'dollar-card/withdraw',
   'dollar-card/settings',
   'dollar-card/delete',
@@ -19,6 +24,9 @@ const POST_PATHS = new Set([
 const TOP_UP_SENT =
   /^dollar-card\/top-up\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/sent$/
 
+const LINK_CONFIRM =
+  /^dollar-card\/link\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/confirm$/
+
 type Context = { params: Promise<{ address: string; path: string[] }> }
 
 async function target(context: Context, method: 'GET' | 'POST'): Promise<string | null> {
@@ -26,7 +34,9 @@ async function target(context: Context, method: 'GET' | 'POST'): Promise<string 
   const joined = path.join('/')
   if (!/^0x[0-9a-fA-F]{40}$/.test(address)) return null
   const allowed =
-    method === 'GET' ? GET_PATHS.has(joined) : POST_PATHS.has(joined) || TOP_UP_SENT.test(joined)
+    method === 'GET'
+      ? GET_PATHS.has(joined)
+      : POST_PATHS.has(joined) || TOP_UP_SENT.test(joined) || LINK_CONFIRM.test(joined)
   return allowed ? `/v1/wallets/${address}/${joined}` : null
 }
 

@@ -73,7 +73,7 @@ export interface KeyPaymentView {
   decided_at: string | null
 }
 
-interface Authorization {
+export interface Authorization {
   key_id: Address
   key_type: 'secp256k1' | 'p256'
   public_key: Hex | null
@@ -123,6 +123,10 @@ export interface KeysValue {
   answer: (payment: KeyPaymentView, decision: 'approve' | 'decline') => Promise<KeyPaymentView>
   /** For the allowance link's page: sign in as the person accepting it. */
   token: () => Promise<string>
+  /** Puts a key Ren made on Tempo with its terms, signed by the passkey; Ren pays the fee. */
+  authorizeOnChain: (authorization: Authorization) => Promise<Hex>
+  /** Revokes a key on Tempo for good, signed by the passkey; Ren pays the fee. */
+  revokeOnChain: (keyId: Address) => Promise<Hex>
   /** Accept an allowance from its link: this browser makes the key, and the giver switches it on. */
   claim: (code: string, name: string | undefined) => Promise<KeyView>
   /** Allowances given to this wallet that this browser holds the key for, as the chain sees them now. */
@@ -390,6 +394,19 @@ export function useKeys({
     [network, unlock],
   )
 
+  const revokeOnChain = useCallback(
+    async (keyId: Address) => {
+      const account = await unlock(0n)
+      const { receipt } = await Actions.accessKey.revokeSync(
+        relayedClient(network, account) as never,
+        { accessKey: keyId, feePayer: true } as never,
+      )
+      if (receipt.status !== 'success') throw new Error('Tempo didn’t revoke the key. Try again.')
+      return receipt.transactionHash as Hex
+    },
+    [network, unlock],
+  )
+
   const createAgent = useCallback(
     async (input: AgentInput) => {
       if (!address) throw new Error('Open your wallet first.')
@@ -650,8 +667,12 @@ export function useKeys({
       payments,
       answer,
       token,
+      authorizeOnChain,
+      revokeOnChain,
     }),
     [
+      authorizeOnChain,
+      revokeOnChain,
       answer,
       approvals,
       claim,
