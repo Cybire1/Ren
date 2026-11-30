@@ -1,0 +1,190 @@
+'use client'
+
+import { useState } from 'react'
+import { Icon, type IconName } from '@/components/brand'
+import type { SignerView } from '@/lib/wallet/account'
+import '@/styles/backup.css'
+import { ScreenHead } from './activity'
+import { short, useWallet } from './provider'
+
+/** Where people usually keep a backup passkey, as its name among the wallet's signers. */
+const PLACES: { label: string; hint: string; icon: IconName }[] = [
+  { label: 'Security key', hint: 'A YubiKey or similar', icon: 'lock' },
+  { label: 'Another phone', hint: 'Yours or someone you trust', icon: 'tap' },
+  { label: 'Password manager', hint: '1Password, Google, Bitwarden', icon: 'key' },
+]
+
+type Step = 'passkey' | 'tempo' | 'saving'
+const STEP_WORDS: Record<Step, string> = {
+  passkey: 'Make the backup passkey…',
+  tempo: 'Adding it on Tempo…',
+  saving: 'Saving…',
+}
+
+const when = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+
+/**
+ * A backup for your wallet (Tempo T14): your wallet upgrades in place to two signers, the key your
+ * Ren passkey gives this wallet and a backup passkey, either of which approves on its own. Same
+ * address, same balance, same keys. Lose your phone, and the backup puts a new phone in its place;
+ * the lost phone can't approve anything after that.
+ */
+export function BackupScreen() {
+  const { profile, account, addBackup } = useWallet()
+  const [place, setPlace] = useState(PLACES[0]?.label ?? 'Backup passkey')
+  const [step, setStep] = useState<Step | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  if (!profile) return null
+
+  const here = (profile.signer ?? profile.address).toLowerCase()
+  const add = async () => {
+    setError(null)
+    try {
+      await addBackup(place, setStep)
+    } catch (e) {
+      const message = e instanceof Error ? e.message : ''
+      setError(
+        /NotAllowed|cancel/i.test(message)
+          ? 'The passkey was cancelled. Nothing changed.'
+          : message || 'That didn’t work. Nothing changed.',
+      )
+    } finally {
+      setStep(null)
+    }
+  }
+
+  if (account === null)
+    return (
+      <div className="w-screen bk">
+        <ScreenHead title="Backup" />
+        <div className="w-loading" aria-busy="true" />
+      </div>
+    )
+
+  if (account.config && account.kind === 'personal')
+    return (
+      <div className="w-screen bk">
+        <ScreenHead title="Backup" />
+        <section className="bk-hero" data-state="on">
+          <span className="bk-badge">
+            <Icon name="check" size={14} /> Backed up on Tempo
+          </span>
+          <h1>Lose your phone, keep your wallet.</h1>
+          <p>Either key below approves on its own. Your address and balance never change.</p>
+        </section>
+        <ul className="bk-signers">
+          {account.signers.map((s) => (
+            <Signer key={s.address} signer={s} here={s.address.toLowerCase() === here} />
+          ))}
+        </ul>
+        <div className="bk-rules">
+          <span>Either one approves</span>
+          <span>Same address</span>
+          <span>Checked by Tempo</span>
+        </div>
+        <section className="bk-how">
+          <h2>If you lose this phone</h2>
+          <ol>
+            <li>Open Ren on your new phone or at renpay.app.</li>
+            <li>
+              Choose <strong>Recover with a backup</strong> and use your backup passkey.
+            </li>
+            <li>Your wallet comes back here. The lost phone can’t approve anything again.</li>
+          </ol>
+        </section>
+      </div>
+    )
+
+  return (
+    <div className="w-screen bk">
+      <ScreenHead title="Backup" />
+      <section className="bk-hero" data-state="off">
+        <span className="bk-badge">
+          <Icon name="lock" size={14} /> New on Tempo
+        </span>
+        <h1>Lose your phone, keep your wallet.</h1>
+        <p>
+          Add a backup passkey. If this phone is ever lost, the backup brings your wallet back at
+          the same address, with everything in it.
+        </p>
+      </section>
+
+      <div className="bk-pair" aria-hidden="true">
+        <div className="bk-key" data-on="yes">
+          <Icon name="face" size={18} />
+          <strong>Your Ren passkey</strong>
+          <small>{short(profile.address)}</small>
+        </div>
+        <span className="bk-or">or</span>
+        <div className="bk-key" data-on={step ? 'soon' : 'no'}>
+          <Icon name="key" size={18} />
+          <strong>{place}</strong>
+          <small>Backup</small>
+        </div>
+      </div>
+
+      <h2 className="bk-label">Where will you keep it?</h2>
+      <div className="bk-places">
+        {PLACES.map((p) => (
+          <button
+            key={p.label}
+            type="button"
+            aria-pressed={place === p.label}
+            data-on={place === p.label ? 'yes' : 'no'}
+            disabled={step !== null}
+            onClick={() => setPlace(p.label)}
+          >
+            <Icon name={p.icon} size={18} />
+            <span>
+              <strong>{p.label}</strong>
+              <small>{p.hint}</small>
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="bk-fine">
+        Keep it somewhere other than this phone. When your browser asks where to save it, choose
+        that place.
+      </p>
+
+      {error ? <p className="form-error">{error}</p> : null}
+      <button
+        type="button"
+        className="pill pill-block bk-go"
+        data-tone="coral"
+        disabled={step !== null}
+        onClick={() => void add()}
+      >
+        <span className="pill-label">{step ? STEP_WORDS[step] : 'Add a backup passkey'}</span>
+        <span className="pill-cap">
+          {step ? <span className="spinner" aria-hidden="true" /> : <Icon name="plus" size={18} />}
+        </span>
+      </button>
+      <p className="bk-fine">
+        Your wallet keeps its address, balance and keys. Ren pays the network fee.
+      </p>
+    </div>
+  )
+}
+
+function Signer({ signer, here }: { signer: SignerView; here: boolean }) {
+  return (
+    <li className="bk-signer">
+      <span className="bk-signer-icon" data-kind={signer.kind}>
+        <Icon name={signer.kind === 'passkey' ? 'key' : 'face'} size={18} />
+      </span>
+      <span className="bk-signer-what">
+        <strong>
+          {signer.label}
+          {here ? <em>This device</em> : null}
+        </strong>
+        <small>
+          {signer.kind === 'passkey' ? 'Backup passkey' : 'Ren passkey'} · added{' '}
+          {when(signer.added_at)}
+        </small>
+      </span>
+      <code>{short(signer.address)}</code>
+    </li>
+  )
+}

@@ -23,8 +23,18 @@ const whole = (base: bigint) => formatUsd(base).replace(/\.00$/, '')
 
 /** You, as the app's Profile shows you: your pass, your money's currency, your keys, your shop. */
 export function Profile() {
-  const { profile, activity, contacts, network, rates, liveRates, setCurrency, lock, signOut } =
-    useWallet()
+  const {
+    profile,
+    activity,
+    contacts,
+    network,
+    rates,
+    liveRates,
+    setCurrency,
+    lock,
+    signOut,
+    account,
+  } = useWallet()
   const session = useSessionState()
   const router = useRouter()
   const [origin, setOrigin] = useState(homeSite)
@@ -93,6 +103,32 @@ export function Profile() {
             <small>To your bank or mobile money</small>
           </span>
           <Icon name="out" size={18} />
+        </Link>
+      ) : null}
+
+      {/* Shared wallets on Tempo (components/wallet/shared.tsx): any two of three approve. */}
+      {onTempo ? (
+        <Link href="/wallet/shared" className="w-add-chain">
+          <span>
+            <strong>Shared wallets</strong>
+            <small>One wallet, a few of you. Any two of three approve</small>
+          </span>
+          <Icon name="user" size={18} />
+        </Link>
+      ) : null}
+
+      {/* A backup signer on Tempo (components/wallet/backup.tsx): lose the phone, keep the wallet. */}
+      {onTempo ? (
+        <Link href="/wallet/backup" className="w-add-chain">
+          <span>
+            <strong>Backup</strong>
+            <small>
+              {account?.config
+                ? `${account.signers.length} keys, either one approves`
+                : 'Lose your phone, keep your wallet'}
+            </small>
+          </span>
+          <Icon name={account?.config ? 'check' : 'shield'} size={18} />
         </Link>
       ) : null}
 

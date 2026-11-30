@@ -2,18 +2,27 @@
 
 import { useEffect, useState } from 'react'
 import { Art, Icon } from '@/components/brand'
+import { onTempo } from '@/lib/chain'
 import { passkeyDomain, passkeyHome } from '@/lib/passkey'
+import type { Recovery } from '@/lib/wallet/account'
+import { balanceOf } from '@/lib/wallet/chain'
 import {
   currencyInfo,
   type DisplayCurrency,
   displayCurrencies,
+  formatUsd,
   guessCurrency,
 } from '@/lib/wallet/money'
+import '@/styles/backup.css'
 import { InAppNote } from './in-app'
-import { useWallet } from './provider'
+import { short, useWallet } from './provider'
 import { Avatar } from './ui'
 
-type Step = { at: 'start' } | { at: 'name' } | { at: 'waiting'; what: 'create' | 'open' }
+type Step =
+  | { at: 'start' }
+  | { at: 'name' }
+  | { at: 'waiting'; what: 'create' | 'open' }
+  | { at: 'recover' }
 
 /**
  * Your Kova wallet on the web. One passkey is one Kova account: the passkey the Kova app made
@@ -57,6 +66,8 @@ export function Welcome({ forShop = false }: { forShop?: boolean }) {
       setStep({ at: 'name' })
     }
   }
+
+  if (step.at === 'recover') return <Recover onBack={() => setStep({ at: 'start' })} />
 
   const making = step.at === 'waiting' && step.what === 'create'
   if (step.at === 'name' || making)
@@ -187,10 +198,159 @@ export function Welcome({ forShop = false }: { forShop?: boolean }) {
         </button>
       </div>
       {error ? <p className="form-error">{error}</p> : null}
+      {onTempo ? (
+        <button
+          type="button"
+          className="textlink w-back-link"
+          disabled={step.at === 'waiting' || !home}
+          onClick={() => setStep({ at: 'recover' })}
+        >
+          Lost your phone? Recover with a backup
+        </button>
+      ) : null}
       <p className="w-fine">
         On a Mac or iPhone, iCloud Keychain brings the Ren app’s passkey here. Anywhere else, choose
         “Use a phone” and scan the code with the phone that has Ren.
       </p>
+    </div>
+  )
+}
+
+type RecoverStep = 'passkey' | 'tempo' | 'saving'
+const RECOVER_WORDS: Record<RecoverStep, string> = {
+  passkey: 'Make this device’s passkey…',
+  tempo: 'Your backup approves on Tempo…',
+  saving: 'Opening your wallet…',
+}
+
+/** The passkey was cancelled, or what went wrong, in words. */
+function recoverProblem(e: unknown) {
+  const message = e instanceof Error ? e.message : ''
+  return /NotAllowed|cancel/i.test(message)
+    ? 'The passkey was cancelled. Nothing changed.'
+    : message || 'That didn’t work. Nothing changed.'
+}
+
+/**
+ * Recovering a wallet with its backup passkey (Tempo T14): the backup finds the wallet, this device
+ * makes its own Ren passkey, and the backup alone puts that passkey's key in place of the lost
+ * phone's. Same address, same balance; the lost phone can't approve anything after.
+ */
+function Recover({ onBack }: { onBack: () => void }) {
+  const { findBackup, recover, network } = useWallet()
+  const [found, setFound] = useState<Recovery | null>(null)
+  const [balance, setBalance] = useState<bigint | null>(null)
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState<'finding' | RecoverStep | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const find = async () => {
+    setError(null)
+    setBusy('finding')
+    try {
+      const recovery = await findBackup()
+      setFound(recovery)
+      setBalance(await balanceOf(network, recovery.account.address).catch(() => null))
+    } catch (e) {
+      setError(recoverProblem(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const finish = async () => {
+    if (!found) return
+    const clean = name.trim()
+    if (!clean) return setError('Write the name people know you by.')
+    setError(null)
+    try {
+      await recover(found, clean, guessCurrency(), setBusy)
+    } catch (e) {
+      setError(recoverProblem(e))
+      setBusy(null)
+    }
+  }
+
+  if (!found)
+    return (
+      <div className="w-welcome w-welcome-name">
+        <section className="bk-hero" data-state="off">
+          <span className="bk-badge">
+            <Icon name="key" size={14} /> Recover
+          </span>
+          <h1>Get your wallet back.</h1>
+          <p>
+            Use the backup passkey you saved. Your wallet comes back at the same address, with
+            everything in it.
+          </p>
+        </section>
+        {error ? <p className="form-error">{error}</p> : null}
+        <button
+          type="button"
+          className="pill pill-block bk-go"
+          data-tone="coral"
+          disabled={busy !== null}
+          onClick={() => void find()}
+        >
+          <span className="pill-label">
+            {busy === 'finding' ? 'Waiting for your backup…' : 'Use my backup passkey'}
+          </span>
+          <span className="pill-cap">
+            <Icon name="key" size={18} />
+          </span>
+        </button>
+        <p className="w-fine">
+          It’s the passkey you added under You, then Backup. Your browser asks which one to use.
+        </p>
+        <button type="button" className="textlink w-back-link" onClick={onBack}>
+          Back
+        </button>
+      </div>
+    )
+
+  return (
+    <div className="w-welcome w-welcome-name">
+      <h1 className="w-title">Found your wallet</h1>
+      <div className="bk-recover-found">
+        <small>Backed up with {found.passkey.label}</small>
+        <strong>{balance === null ? '—' : formatUsd(balance)}</strong>
+        <code>{short(found.account.address)}</code>
+      </div>
+      <label className="sr-only" htmlFor="bk-name">
+        Your name
+      </label>
+      <input
+        id="bk-name"
+        className="bk-input"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Your name"
+        maxLength={40}
+        autoComplete="name"
+      />
+      {error ? <p className="form-error">{error}</p> : null}
+      <button
+        type="button"
+        className="pill pill-block bk-go"
+        data-tone="coral"
+        disabled={busy !== null}
+        onClick={() => void finish()}
+      >
+        <span className="pill-label">
+          {busy && busy !== 'finding' ? RECOVER_WORDS[busy] : 'Recover it on this device'}
+        </span>
+        <span className="pill-cap">
+          <Icon name="face" size={18} />
+        </span>
+      </button>
+      <p className="w-fine">
+        This device makes its own Ren passkey, and your backup approves the swap on Tempo. Your lost
+        phone can’t approve anything after this. People you saved on the lost phone may not come
+        back.
+      </p>
+      <button type="button" className="textlink w-back-link" onClick={onBack}>
+        Back
+      </button>
     </div>
   )
 }

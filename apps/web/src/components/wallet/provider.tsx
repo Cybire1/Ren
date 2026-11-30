@@ -14,6 +14,17 @@ import {
 } from '@/lib/passkey'
 import { openVault, sealAndUpload, type VaultContents } from '@/lib/vault'
 import {
+  addBackup as addBackupOnChain,
+  approverFor,
+  findRecovery,
+  getWalletAccount,
+  type Recovery,
+  recoverWith,
+  recoveryFor,
+  type WalletAccountView,
+  walletsOfKey,
+} from '@/lib/wallet/account'
+import {
   balanceOf,
   type ChargeToPay,
   addTestDollars as fetchTestDollars,
@@ -55,6 +66,11 @@ import { isZonePortal, type PrivateValue, usePrivate } from './private-state'
 
 export interface Profile {
   address: Address
+  /**
+   * The key this browser's passkey derives, when it isn't the wallet's own address: a wallet
+   * recovered with a backup (Tempo T14) keeps its address, and its new key signs for it.
+   */
+  signer?: Address
   name: string
   currency: DisplayCurrency
   passkey: PasskeyCredentialMetadata
@@ -186,6 +202,27 @@ interface WalletValue {
   privacy: PrivateValue
   /** Everything that can spend this wallet's dollars short of the wallet itself (components/wallet/keys.tsx). */
   keys: KeysValue
+  /** Who controls this wallet (Tempo T14): its key alone, or its signers with a backup. */
+  account: WalletAccountView | null
+  /** Adds a backup passkey: the wallet upgrades in place on Tempo, same address and balance. */
+  addBackup: (
+    label: string,
+    onStep?: (step: 'passkey' | 'tempo' | 'saving') => void,
+  ) => Promise<void>
+  /** Recovering: picks a backup passkey and finds the wallet it recovers. */
+  findBackup: () => Promise<Recovery>
+  /** Recovering: a new passkey here, then the backup puts its key in place of the lost ones. */
+  recover: (
+    recovery: Recovery,
+    name: string,
+    currency: DisplayCurrency,
+    onStep?: (step: 'passkey' | 'tempo' | 'saving') => void,
+  ) => Promise<void>
+  /**
+   * This device's key for approving `amount` (the session, or the passkey): what approves a
+   * payment from a shared wallet (Tempo T14), where each person signs with their own key.
+   */
+  deviceKey: (amount: bigint) => Promise<LocalAccount>
 }
 
 /**
@@ -263,6 +300,10 @@ export function WalletProvider({
   const vaultSecret = useRef<Uint8Array | null>(null)
   const vaultDirty = useRef(false)
   const [noteSecret, setNoteSecret] = useState<Uint8Array | null>(null)
+  const [account, setAccount] = useState<WalletAccountView | null>(null)
+  const accountRef = useRef<WalletAccountView | null>(null)
+  const accountReadAt = useRef(0)
+  accountRef.current = account ?? accountRef.current
 
   /** The passkey handed over the vault secret: keep it (in memory), open notes, publish the note key. */
   const takeVault = useCallback((secret: Uint8Array, account: LocalAccount) => {
@@ -347,6 +388,24 @@ export function WalletProvider({
     }
   }, [profile?.address])
 
+  // Who controls the wallet, as Ren read it from Tempo: needed before approving anything once it
+  // has a backup, since Tempo checks every approval against the configuration.
+  const refreshAccount = useCallback(async () => {
+    if (!profile || !onTempo) return null
+    const next = await getWalletAccount(profile.address).catch(() => null)
+    if (next) {
+      accountRef.current = next
+      accountReadAt.current = Date.now()
+      setAccount(next)
+    }
+    return next
+  }, [profile])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a different wallet reloads it
+  useEffect(() => {
+    setAccount(null)
+    void refreshAccount()
+  }, [profile?.address])
+
   const keepProfile = useCallback((next: Profile) => {
     setProfile(next)
     write(PROFILE, next)
@@ -396,7 +455,16 @@ export function WalletProvider({
     const asserted = await openKovaPasskey().catch((error) => {
       throw new Error(passkeyProblem(error))
     })
+    // A backup passkey is for recovering a lost phone, not for opening: it would derive an empty
+    // wallet of its own.
+    if (onTempo && (await recoveryFor(asserted.credential.credentialId).catch(() => null)))
+      throw new Error(
+        'That’s your backup passkey, for when you lose your phone. Choose your Ren passkey, or Recover with a backup.',
+      )
     const { session, account } = await openSigningSession(asserted.prfOutput)
+    // A recovered wallet keeps its address; this key is one of its signers now.
+    const wallets = onTempo ? await walletsOfKey(account.address).catch(() => []) : []
+    const wallet = wallets.find((w) => w.kind === 'personal')?.address ?? account.address
     startSession(session, account)
     vaultSecret.current = asserted.vaultSecret
     if (asserted.vaultSecret) takeVault(asserted.vaultSecret, account)
@@ -408,7 +476,8 @@ export function WalletProvider({
       .filter((c) => isAddress(c.address))
       .map((c) => ({ ...c, currency: isDisplayCurrency(c.currency) ? c.currency : undefined }))
     const next: Profile = {
-      address: account.address,
+      address: wallet,
+      ...(wallet !== account.address ? { signer: account.address } : {}),
       name: backup?.name ?? '',
       currency: isDisplayCurrency(backup?.currency) ? backup.currency : guessCurrency(),
       passkey: asserted.credential,
@@ -416,8 +485,8 @@ export function WalletProvider({
     }
     keepProfile(next)
     setSaved(people)
-    setNotes(read<Record<string, Note>>(notesKey(account.address)) ?? {})
-    setKnownShop(read<string>(shopKey(account.address)))
+    setNotes(read<Record<string, Note>>(notesKey(wallet)) ?? {})
+    setKnownShop(read<string>(shopKey(wallet)))
     setStatus('ready')
     return { named: Boolean(next.name) }
   }, [keepProfile, takeVault])
@@ -426,7 +495,7 @@ export function WalletProvider({
    * The account to approve `amount` with: the open session if it covers it, else the passkey
    * again. The passkey must open this same wallet; another passkey would be another wallet.
    */
-  const unlock = useCallback(
+  const unlockKey = useCallback(
     async (amount: bigint): Promise<LocalAccount> => {
       if (!profile) throw new Error('Open your wallet first.')
       const open = sessionAccount(amount)
@@ -435,7 +504,7 @@ export function WalletProvider({
         throw new Error(passkeyProblem(error))
       })
       const { session, account } = await openSigningSession(asserted.prfOutput)
-      if (account.address !== profile.address) {
+      if (account.address !== (profile.signer ?? profile.address)) {
         session.end()
         throw new Error(
           'That passkey opens a different Ren wallet. Choose the one for this wallet.',
@@ -451,6 +520,34 @@ export function WalletProvider({
     [backUp, profile, saved, takeVault, vaultContents],
   )
 
+  /**
+   * The account that approves `amount`: the wallet's key, or once the wallet has a backup (Tempo
+   * T14), the wallet as a configurable account with this key attached, rebuilt from the
+   * configuration Ren read from Tempo. Ren's own messages are still signed by the key (unlockKey).
+   */
+  const unlock = useCallback(
+    async (amount: bigint): Promise<LocalAccount> => {
+      if (!profile) throw new Error('Open your wallet first.')
+      const key = await unlockKey(amount)
+      // Read who controls the wallet again before approving, unless it was read moments ago: a
+      // recovery on another device changes it, and Tempo checks the configuration exactly.
+      const fresh = Date.now() - accountReadAt.current < 30_000
+      const view =
+        fresh && accountRef.current?.address === profile.address
+          ? accountRef.current
+          : ((await refreshAccount()) ?? accountRef.current)
+      if (
+        view?.config &&
+        !view.signers.some((s) => s.address.toLowerCase() === key.address.toLowerCase())
+      )
+        throw new Error(
+          'This device was taken off this wallet when it was recovered with its backup.',
+        )
+      return approverFor(view, profile.address, [key]) ?? key
+    },
+    [profile, refreshAccount, unlockKey],
+  )
+
   const privacy = usePrivate({
     zone,
     network,
@@ -460,7 +557,66 @@ export function WalletProvider({
     onMoved: () => void refresh(),
   })
 
-  const keys = useKeys({ network, address: profile?.address ?? null, unlock })
+  const keys = useKeys({ network, address: profile?.address ?? null, unlock, unlockKey })
+
+  const addBackup = useCallback(
+    async (label: string, onStep?: (step: 'passkey' | 'tempo' | 'saving') => void) => {
+      if (!profile) throw new Error('Open your wallet first.')
+      if (profile.signer || accountRef.current?.config)
+        throw new Error('This wallet already has a backup.')
+      const key = await unlockKey(0n)
+      const next = await addBackupOnChain({
+        network,
+        wallet: profile.address,
+        key,
+        name: profile.name,
+        label,
+        ...(onStep ? { onStep } : {}),
+      })
+      setAccount(next)
+    },
+    [network, profile, unlockKey],
+  )
+
+  const findBackup = useCallback(() => findRecovery(), [])
+
+  const recover = useCallback(
+    async (
+      recovery: Recovery,
+      name: string,
+      currency: DisplayCurrency,
+      onStep?: (step: 'passkey' | 'tempo' | 'saving') => void,
+    ) => {
+      onStep?.('passkey')
+      // This device's own Ren passkey: its key becomes the wallet's new signer.
+      const made = await makeWallet(name, currency)
+      try {
+        onStep?.('tempo')
+        const next = await recoverWith({ network, recovery, newKey: made.account.address })
+        const recovered: Profile = {
+          ...made.profile,
+          address: recovery.account.address,
+          signer: made.account.address,
+        }
+        onStep?.('saving')
+        keepProfile(recovered)
+        setAccount(next)
+        if (made.vaultSecret) takeVault(made.vaultSecret, made.account)
+        setSaved([])
+        setNotes({})
+        setStatus('ready')
+        backUp(vaultContents(recovered, []))
+      } catch (error) {
+        // The new passkey stays, unused: nothing on Tempo changed, and this browser keeps no wallet.
+        endSession()
+        try {
+          localStorage.removeItem(PROFILE)
+        } catch {}
+        throw error
+      }
+    },
+    [backUp, keepProfile, network, takeVault, vaultContents],
+  )
 
   const noteReaches = useCallback(
     async (address: string) => (await fetchNoteKey(getAddress(address))) !== null,
@@ -642,8 +798,8 @@ export function WalletProvider({
   }, [network, profile, refreshActivity])
 
   const signMessage = useCallback(
-    async (message: string) => (await unlock(0n)).signMessage({ message }),
-    [unlock],
+    async (message: string) => (await unlockKey(0n)).signMessage({ message }),
+    [unlockKey],
   )
 
   const lock = useCallback(() => endSession(), [])
@@ -947,8 +1103,18 @@ export function WalletProvider({
       turnIntoDollars,
       privacy,
       keys,
+      account,
+      addBackup,
+      findBackup,
+      recover,
+      deviceKey: unlockKey,
     }),
     [
+      account,
+      addBackup,
+      findBackup,
+      recover,
+      unlockKey,
       otherDollars,
       turnIntoDollars,
       privacy,
