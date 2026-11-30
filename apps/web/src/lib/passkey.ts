@@ -13,6 +13,7 @@ import { HDKey } from '@scure/bip32'
 import { entropyToMnemonic, mnemonicToSeed } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english.js'
 import { type LocalAccount, stringToBytes } from 'viem'
+import { homeSite } from '@/lib/chain'
 
 /**
  * Your Ren account on the web: the same passkey, and so the same wallet, as the Ren app.
@@ -26,13 +27,36 @@ import { type LocalAccount, stringToBytes } from 'viem'
  * currency and people. Same passkey, same outputs, same account, on every screen it's used from.
  */
 
-/** Where Kova's passkeys live. It must match the app's, or the web would make a second account. */
-export const passkeyDomain = process.env.NEXT_PUBLIC_KOVA_PASSKEY_DOMAIN ?? 'mykova.app'
+/**
+ * The sites that hold Ren and Kova passkeys, each for itself: a passkey belongs to the domain it was
+ * made on. renpay.app is Ren's; the Railway address only opens the wallets made there before
+ * renpay.app was Ren's home, and nothing links to it.
+ */
+const PASSKEY_SITES = [
+  'renpay.app',
+  'mykova.app',
+  'web-production-acdb.up.railway.app',
+  'web-monad.up.railway.app',
+  'web-monad-mainnet.up.railway.app',
+  'localhost',
+]
+
+/**
+ * Where this page's passkeys live: the Ren site it's on (www.renpay.app uses renpay.app), or the
+ * configured domain when rendering on the server or on another host. It must match the app's, or
+ * the web would make a second account.
+ */
+export const passkeyDomain = (() => {
+  const configured = process.env.NEXT_PUBLIC_KOVA_PASSKEY_DOMAIN ?? 'mykova.app'
+  if (typeof window === 'undefined') return configured
+  const host = window.location.hostname
+  return PASSKEY_SITES.find((site) => host === site || host.endsWith(`.${site}`)) ?? configured
+})()
 
 /** Kova's second salt (the app's VAULT_SALT). A different salt gives an unrelated key. */
 export const VAULT_SALT = sha256(stringToBytes('kova.vault.prf.v1'))
 
-/** A passkey works only on its own domain: this site's, not a preview or localhost address. */
+/** A passkey works only on its own domain: one of Ren's sites, not a preview address. */
 export function passkeyHome(): boolean {
   if (typeof window === 'undefined') return false
   const host = window.location.hostname
@@ -141,7 +165,8 @@ export function passkeyProblem(error: unknown): string {
   const name = error instanceof DOMException ? error.name : ''
   if (name === 'NotAllowedError' || name === 'AbortError')
     return 'The passkey was cancelled. Nothing changed.'
-  if (name === 'SecurityError') return `Passkeys for Ren only work on ${passkeyDomain}.`
+  if (name === 'SecurityError')
+    return `Passkeys for Ren work on ${new URL(homeSite).host}. Open your wallet there.`
   if (isMeraError(error) && error.code === 'PRF_UNAVAILABLE')
     return 'This browser can’t open a Ren wallet with a passkey. Try Safari or Chrome on a Mac or iPhone, or use your phone.'
   return error instanceof Error && error.message

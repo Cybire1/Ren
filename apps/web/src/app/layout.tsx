@@ -10,9 +10,7 @@ import '../styles/wallet.css'
 const DESCRIPTION = `Your dollars, anywhere, in seconds. A wallet that opens with a passkey, with your shop inside it. On ${chainName}.`
 
 /** Where this site lives, for absolute preview-card links: PUBLIC_URL, else each chain's address. */
-const SITE =
-  process.env.PUBLIC_URL ??
-  (onTempo ? 'https://web-production-acdb.up.railway.app' : 'https://mykova.app')
+const SITE = process.env.PUBLIC_URL ?? (onTempo ? 'https://renpay.app' : 'https://mykova.app')
 
 /** The preview card (app/opengraph-image.png): Reni flying a paper plane from a shop, on Ren's mint. */
 export const metadata: Metadata = {

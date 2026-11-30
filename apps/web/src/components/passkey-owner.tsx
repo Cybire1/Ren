@@ -4,13 +4,8 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { linkShopOwner, settleToWallet, walletChallenge } from '@/app/actions'
-import {
-  openKovaPasskey,
-  openSigningSession,
-  passkeyDomain,
-  passkeyHome,
-  passkeyProblem,
-} from '@/lib/passkey'
+import { homeSite } from '@/lib/chain'
+import { openKovaPasskey, openSigningSession, passkeyHome, passkeyProblem } from '@/lib/passkey'
 import { Icon } from './brand'
 
 /** Who this browser's Kova wallet is: what /wallet remembers, with nothing secret in it. */
@@ -137,7 +132,7 @@ export function PasskeyOwner({
       {!home ? (
         <p className="form-note">
           Passkeys for Ren work on{' '}
-          <a href={`https://${passkeyDomain}/dashboard/settings`}>{passkeyDomain}</a>.
+          <a href={`${homeSite}/dashboard/settings`}>{new URL(homeSite).host}</a>.
         </p>
       ) : !wallet ? (
         <div className="owner-actions">

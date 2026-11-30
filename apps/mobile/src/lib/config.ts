@@ -24,7 +24,7 @@ export const apiUrl = onTempo
   ? (process.env.EXPO_PUBLIC_KOVA_TEMPO_API_URL ?? 'https://api-production-a594b.up.railway.app')
   : (process.env.EXPO_PUBLIC_KOVA_MONAD_API_URL ?? 'https://api-monad-mainnet.up.railway.app')
 export const webUrl = onTempo
-  ? (process.env.EXPO_PUBLIC_KOVA_TEMPO_WEB_URL ?? 'https://web-production-acdb.up.railway.app')
+  ? (process.env.EXPO_PUBLIC_KOVA_TEMPO_WEB_URL ?? 'https://renpay.app')
   : (process.env.EXPO_PUBLIC_KOVA_MONAD_WEB_URL ?? 'https://mykova.app')
 
 /**

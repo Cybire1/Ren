@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { Art, Icon } from '@/components/brand'
-import { onTempo } from '@/lib/chain'
-import { passkeyDomain, passkeyHome } from '@/lib/passkey'
+import { homeSite, onTempo } from '@/lib/chain'
+import { passkeyHome } from '@/lib/passkey'
 import type { Recovery } from '@/lib/wallet/account'
 import { balanceOf } from '@/lib/wallet/chain'
 import {
@@ -150,8 +150,7 @@ export function Welcome({ forShop = false }: { forShop?: boolean }) {
 
       {!home ? (
         <p className="form-note">
-          Ren wallets open on <a href={`https://${passkeyDomain}/wallet`}>{passkeyDomain}</a>, where
-          your passkey lives.
+          Open your Ren wallet at <a href={`${homeSite}/wallet`}>{new URL(homeSite).host}</a>.
         </p>
       ) : null}
 
