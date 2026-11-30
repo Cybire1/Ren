@@ -176,7 +176,7 @@ export const policies = pgTable(
 
 // --- Keys -----------------------------------------------------------------
 
-export const keyKind = pgEnum('key_kind', ['agent', 'allowance', 'card'])
+export const keyKind = pgEnum('key_kind', ['agent', 'allowance', 'card', 'card_funding'])
 
 /** What Ren checks before an agent key signs: what the chain can't express. Amounts are base units. */
 export interface KeyRules {
@@ -1206,6 +1206,12 @@ export const dollarCards = pgTable(
     state: text('state').notNull().default('open'),
     /** The most that goes onto it in a day, in base units. */
     dailyLimit: amount('daily_limit').notNull(),
+    /**
+     * Auto top-up, once the card has a funding key: when the card's balance drops under `autoBelow`,
+     * Ren draws `autoAmount` onto it from the wallet with that key. Both null when it's off.
+     */
+    autoBelow: amount('auto_below'),
+    autoAmount: amount('auto_amount'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1278,6 +1284,11 @@ export const cardTopups = pgTable(
     reference: text('reference').notNull(),
     /** quoted, paid, credited, failed, refunding or refunded. */
     status: text('status').notNull().default('quoted'),
+    /**
+     * Who sent the dollars: `wallet` (the wallet's own transfer), `key` (Ren, with the card's funding
+     * key, when the holder tapped top up) or `auto` (Ren, with that key, because the card ran low).
+     */
+    via: text('via').notNull().default('wallet'),
     transferId: text('transfer_id'),
     problem: text('problem'),
     /** When the quote stops being payable. */

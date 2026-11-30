@@ -148,6 +148,13 @@
       "when": 1794527574552,
       "tag": "0020_nuvion",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796030122892,
+      "tag": "0021_card_funding",
+      "breakpoints": true
     }
   ]
 }

@@ -5,16 +5,21 @@ import { z } from 'zod'
 import { KovaError } from '../errors.js'
 import { clientIp, limit } from '../limits.js'
 import {
+  confirmLink,
   deleteDollarCard,
   dollarCardFor,
   idNumberFor,
+  linkCard,
   newDollarCard,
+  pullTopUp,
   quoteTopUp,
   revealDollarCard,
   serializeTopUp,
+  setAutoTopUp,
   setDollarCard,
   startCheck,
   topUpSent,
+  unlinkCard,
   withdraw,
 } from '../services/dollar-card.js'
 import { requestAccess, requireWalletSignature } from '../services/money.js'
@@ -27,6 +32,11 @@ import { requestAccess, requireWalletSignature } from '../services/money.js'
  *   POST /wallets/:address/dollar-card/check            the holder's details and ID photo, to the issuer's check (signed)
  *   POST /wallets/:address/dollar-card/top-up           a top-up's quote (signed): amount + 0.5%, and where to send it
  *   POST /wallets/:address/dollar-card/top-up/:id/sent  { tx_hash }: the wallet sent it, move the amount onto the card
+ *   POST /wallets/:address/dollar-card/link             link the card to the wallet: a funding key's terms, to put on Tempo (signed)
+ *   POST /wallets/:address/dollar-card/link/:id/confirm { tx_hash }: the key is on Tempo, switch it on
+ *   POST /wallets/:address/dollar-card/unlink           Ren forgets the key; { tx_hash } of its revoke on Tempo (signed)
+ *   POST /wallets/:address/dollar-card/top-up/pull      a linked top-up: Ren sends it with the card's key (signed)
+ *   POST /wallets/:address/dollar-card/auto             auto top-up on ({ below, amount }) or off (signed)
  *   POST /wallets/:address/dollar-card/withdraw         money off the card, back to the wallet, free (signed)
  *   POST /wallets/:address/dollar-card/settings         freeze or unfreeze (signed)
  *   POST /wallets/:address/dollar-card/delete           delete the card for good (signed)
@@ -95,6 +105,24 @@ const sentBody = z.object({
   tx_hash: z.string().refine((v) => isHex(v) && v.length === 66, 'Expected a transaction hash'),
 })
 const settingsBody = z.object({ frozen: z.boolean(), ...signed })
+const unlinkBody = z.object({
+  tx_hash: z
+    .string()
+    .refine((v) => isHex(v) && v.length === 66, 'Expected a transaction hash')
+    .optional(),
+  ...signed,
+})
+const autoBody = z.object({
+  below: z
+    .string()
+    .regex(/^\d{1,15}$/)
+    .nullable(),
+  amount: z
+    .string()
+    .regex(/^\d{1,15}$/)
+    .nullable(),
+  ...signed,
+})
 const withdrawBody = z.object({ amount: z.string().regex(/^\d{1,15}$/), ...signed })
 
 async function body<T>(
@@ -194,6 +222,60 @@ export const moneyRoutes = new Hono()
     )
     // No signature here: the transaction is the wallet's word, and it is read on Tempo.
     return c.json(await topUpSent(wallet, c.req.param('id'), b.tx_hash as Hex))
+  })
+  .post('/wallets/:address/dollar-card/link', async (c) => {
+    const wallet = walletAddress(c)
+    const b = await body(c, plainSigned, '{ signed_at, signature }')
+    await requireWalletSignature(wallet, 'dollar-card-link', b.signed_at, b.signature)
+    limit(
+      `dollar-card-link:${wallet.toLowerCase()}`,
+      10,
+      3_600_000,
+      'That’s a lot of links in an hour. Try again later.',
+    )
+    return c.json(await linkCard(wallet))
+  })
+  .post('/wallets/:address/dollar-card/link/:id/confirm', async (c) => {
+    const wallet = walletAddress(c)
+    const b = await body(c, sentBody, '{ tx_hash }')
+    // No signature: Ren switches the key on only once Tempo shows it, on this wallet's account.
+    return c.json(await confirmLink(wallet, c.req.param('id'), b.tx_hash as Hex))
+  })
+  .post('/wallets/:address/dollar-card/unlink', async (c) => {
+    const wallet = walletAddress(c)
+    const b = await body(c, unlinkBody, '{ tx_hash?, signed_at, signature }')
+    await requireWalletSignature(wallet, 'dollar-card-unlink', b.signed_at, b.signature)
+    return c.json(await unlinkCard(wallet, b.tx_hash as Hex | undefined))
+  })
+  .post('/wallets/:address/dollar-card/top-up/pull', async (c) => {
+    const wallet = walletAddress(c)
+    const b = await body(c, topUpBody, '{ amount, signed_at, signature }')
+    await requireWalletSignature(wallet, 'dollar-card-top-up', b.signed_at, b.signature, b.amount)
+    limit(
+      `dollar-card-top-up:${wallet.toLowerCase()}`,
+      20,
+      3_600_000,
+      'That’s a lot of top-ups in an hour. Try again later.',
+    )
+    return c.json(await pullTopUp(wallet, BigInt(b.amount), 'key'))
+  })
+  .post('/wallets/:address/dollar-card/auto', async (c) => {
+    const wallet = walletAddress(c)
+    const b = await body(c, autoBody, '{ below, amount, signed_at, signature }')
+    const on = b.below !== null && b.amount !== null
+    await requireWalletSignature(
+      wallet,
+      'dollar-card-auto',
+      b.signed_at,
+      b.signature,
+      on ? `${b.below} ${b.amount}` : 'off',
+    )
+    return c.json(
+      await setAutoTopUp(
+        wallet,
+        on ? { below: BigInt(b.below as string), amount: BigInt(b.amount as string) } : null,
+      ),
+    )
   })
   .post('/wallets/:address/dollar-card/withdraw', async (c) => {
     const wallet = walletAddress(c)

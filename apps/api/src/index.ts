@@ -30,7 +30,12 @@ import { ussdRoutes } from './routes/ussd.js'
 import { walletRoutes } from './routes/wallet.js'
 import { webhookRoutes } from './routes/webhooks.js'
 import { startDemo } from './services/demo.js'
-import { creditTopups, dollarCardLive, settleWithdrawals } from './services/dollar-card.js'
+import {
+  autoTopUps,
+  creditTopups,
+  dollarCardLive,
+  settleWithdrawals,
+} from './services/dollar-card.js'
 import { expireStaleIntents } from './services/intents.js'
 import { checkPayingCashOuts, retryPayIns } from './services/naira.js'
 import { payoutsLive, settlePayouts } from './services/payouts.js'
@@ -107,6 +112,7 @@ if (process.argv[1]?.endsWith('index.ts') || process.argv[1]?.endsWith('index.js
     void settlePayouts().catch((error) => console.error('[payouts]', error))
     void creditTopups().catch((error) => console.error('[dollar-card] top-ups', error))
     void settleWithdrawals().catch((error) => console.error('[dollar-card] withdrawals', error))
+    void autoTopUps().catch((error) => console.error('[dollar-card] auto top-ups', error))
   }
   expire()
   setInterval(expire, 30_000)

@@ -2,11 +2,27 @@ import { schema, uuidv7 } from '@kova/db'
 import { encodeMemo, formatAmount } from '@kova/tempo'
 import { and, desc, eq, gte, inArray, lt, ne, or, sql } from 'drizzle-orm'
 import { type Address, getAddress, type Hex, isAddressEqual } from 'viem'
-import { balanceOf, feePayerAddress, onTempo, settlementToken, treasuryClient } from '../chain.js'
+import {
+  balanceOf,
+  feePayerAddress,
+  onTempo,
+  publicClient,
+  settlementToken,
+  treasuryClient,
+} from '../chain.js'
 import { config, nuvionReady } from '../config.js'
 import { db } from '../db.js'
 import { KovaError } from '../errors.js'
+import {
+  createFundingKey,
+  fundingKeyOf,
+  fundingState,
+  refusalWords,
+  sendWithFundingKey,
+  unlinkFunding,
+} from './card-funding.js'
 import { cleanEmail, e164 } from './contact-format.js'
+import { authorizationFor, confirmKey, type KeyRow } from './keys.js'
 import { hasRequested } from './money.js'
 import {
   accountBalance,
@@ -52,6 +68,10 @@ import { paidTreasury, sendOnceFromTreasury } from './treasury.js'
  *    Ren the hash. Ren reads the receipt, and only then moves the amount from the pot to the card by
  *    book transfer. A wallet puts at most KOVA_CARD_DAILY_TOPUP on its card a UTC day, and one Tempo
  *    transaction credits once.
+ *    Once the holder links the card to their wallet (card-funding.ts), Ren sends that same transfer
+ *    itself with the card's funding key: a Tempo access key that can pay only Ren's treasury, up to
+ *    the day's top-ups plus fee, so a top-up needs nothing from the wallet, and can happen on its own
+ *    when the card runs low (auto top-up).
  * 4. Money moves off the card the other way, free: the amount from the card's account back to the
  *    pot by book transfer, then the same dollars sent to the wallet from Ren's treasury.
  *
@@ -67,7 +87,7 @@ const net = config.KOVA_NETWORK
 export const dollarCardLive = () =>
   onTempo && nuvionReady() && Boolean(treasuryClient && feePayerAddress)
 
-const dailyCap = () => BigInt(config.KOVA_CARD_DAILY_TOPUP)
+export const dailyCap = () => BigInt(config.KOVA_CARD_DAILY_TOPUP)
 /** The card's brand, from the first digits of its number (only the name is kept). */
 export function cardBrand(number: string): 'mastercard' | 'visa' | 'other' {
   const two = Number(number.slice(0, 2))
@@ -539,7 +559,12 @@ export async function dollarCardFor(wallet: Address) {
       kind: 'topup' as const,
       amount: t.amount.toString(),
       status: t.status === 'credited' ? 'successful' : 'pending',
-      title: 'Top up from Ren',
+      title:
+        t.via === 'auto'
+          ? 'Auto top-up from Ren'
+          : t.via === 'key'
+            ? 'Top up from Ren, linked'
+            : 'Top up from Ren',
       at: t.createdAt.toISOString(),
     })),
     ...withdrawals.map((w) => ({
@@ -572,6 +597,11 @@ export async function dollarCardFor(wallet: Address) {
       left: left.toString(),
       treasury: feePayerAddress ? getAddress(feePayerAddress) : null,
     },
+    funding: await fundingState(wallet),
+    auto:
+      card.autoBelow !== null && card.autoAmount !== null
+        ? { below: card.autoBelow.toString(), amount: card.autoAmount.toString() }
+        : null,
     activity,
   }
 }
@@ -961,6 +991,198 @@ const withdrawing = new Map<string, Promise<unknown>>()
 
 /** The least that moves off a card at once. */
 const MIN_WITHDRAW = 1_000_000n
+
+// ── The card's funding key (card-funding.ts) ────────────────────────────────────────────────
+
+/** The most the funding key may send in a day: the day's top-ups plus Ren's fee on them. */
+export const fundingLimit = () => dailyCap() + topUpFee(dailyCap())
+
+/** Auto top-up's bounds: it adds at least a dollar, and never more than a day's top-ups. */
+const AUTO_MIN = 1_000_000n
+const AUTO_MAX_BELOW = 1_000_000_000n
+
+async function cardReady(wallet: Address) {
+  if (!dollarCardLive())
+    throw new KovaError('conflict', 'The dollar card isn’t switched on for this server yet.')
+  const holder = await holderOf(wallet)
+  const card = await cardOf(wallet)
+  if (!holder?.paymentDetailId || !card)
+    throw new KovaError('not_found', 'This wallet has no dollar card yet.')
+  return { holder, card }
+}
+
+/**
+ * Linking, step one: Ren makes the card's funding key and answers the terms the wallet's device
+ * signs to put it on Tempo (a day's top-ups plus fee, only to the treasury, 30 days).
+ */
+export async function linkCard(wallet: Address) {
+  await cardReady(wallet)
+  if (!feePayerAddress) throw new KovaError('conflict', 'Ren’s treasury isn’t set up here.')
+  const row = await createFundingKey(wallet, {
+    limit: fundingLimit(),
+    to: getAddress(feePayerAddress),
+  })
+  return { object: 'card_link' as const, id: row.id, authorize: authorizationFor(row) }
+}
+
+/** Linking, step two: the device put the key on Tempo. Ren checks the chain, then switches it on. */
+export async function confirmLink(wallet: Address, id: string, txHash: Hex) {
+  const row = await fundingKeyOf(wallet)
+  if (!row || row.id !== id) throw new KovaError('not_found', 'No such link. Start again.')
+  await confirmKey(wallet, row, txHash)
+  return dollarCardFor(wallet)
+}
+
+/** Unlinks the card from the wallet. Auto top-up draws with the key, so it stops with it. */
+export async function unlinkCard(wallet: Address, txHash: Hex | undefined) {
+  await unlinkFunding(wallet, txHash)
+  await db
+    .update(schema.dollarCards)
+    .set({ autoBelow: null, autoAmount: null, updatedAt: new Date() })
+    .where(
+      and(eq(schema.dollarCards.wallet, wallet.toLowerCase()), eq(schema.dollarCards.network, net)),
+    )
+  return dollarCardFor(wallet)
+}
+
+const declined = (id: string, problem: string) =>
+  db
+    .update(schema.cardTopups)
+    .set({ status: 'declined', problem, updatedAt: new Date() })
+    .where(and(eq(schema.cardTopups.id, id), eq(schema.cardTopups.status, 'quoted')))
+
+/**
+ * A top-up Ren sends itself with the card's funding key: the same transfer a wallet would send
+ * (amount plus fee, to the treasury, with the top-up's memo), signed by the key, so the wallet does
+ * nothing. Ren keeps the hash first, then it goes through `topUpSent` like any other top-up.
+ */
+export async function pullTopUp(wallet: Address, amount: bigint, via: 'key' | 'auto' = 'key') {
+  const key = await fundingKeyOf(wallet)
+  if (!key || key.status !== 'active')
+    throw new KovaError('conflict', 'Link your card to your wallet first.')
+  if (!feePayerAddress) throw new KovaError('conflict', 'Ren’s treasury isn’t set up here.')
+  const quote = await quoteTopUp(wallet, amount)
+  await db.update(schema.cardTopups).set({ via }).where(eq(schema.cardTopups.id, quote.id))
+  let hash: Hex
+  try {
+    hash = await sendWithFundingKey(key as KeyRow, {
+      to: getAddress(feePayerAddress),
+      amount: quote.amount + quote.fee,
+      memo: topUpMemo(quote),
+    })
+  } catch (error) {
+    if (error instanceof KovaError) {
+      await declined(quote.id, error.message)
+      throw error
+    }
+    const words = refusalWords(error)
+    await declined(quote.id, words)
+    throw new KovaError('policy_declined', words)
+  }
+  await db
+    .update(schema.cardTopups)
+    .set({ txHash: hash, updatedAt: new Date() })
+    .where(eq(schema.cardTopups.id, quote.id))
+  const receipt = await publicClient
+    .waitForTransactionReceipt({ hash, timeout: 30_000, pollingInterval: 250 })
+    .catch(() => null)
+  if (receipt?.status === 'reverted') {
+    await declined(quote.id, 'Tempo refused the top-up.')
+    throw new KovaError('policy_declined', 'Tempo refused that top-up. Nothing moved.')
+  }
+  return topUpSent(wallet, quote.id, hash)
+}
+
+/** Turns auto top-up on (add `amount` whenever the card drops under `below`) or off (null). */
+export async function setAutoTopUp(
+  wallet: Address,
+  auto: { below: bigint; amount: bigint } | null,
+) {
+  const { card } = await cardReady(wallet)
+  if (auto) {
+    const key = await fundingKeyOf(wallet)
+    if (!key || key.status !== 'active')
+      throw new KovaError('conflict', 'Link your card to your wallet first.')
+    if (auto.amount < AUTO_MIN || auto.amount % CENT !== 0n)
+      throw new KovaError('invalid_request', 'Auto top-up adds at least $1.00, in whole cents.')
+    if (auto.amount > dailyCap())
+      throw new KovaError(
+        'invalid_request',
+        `Auto top-up adds at most $${formatAmount(dailyCap())}, a day’s top-ups.`,
+      )
+    if (auto.below < 0n || auto.below > AUTO_MAX_BELOW || auto.below % CENT !== 0n)
+      throw new KovaError('invalid_request', 'Pick when it tops up: under $0 to $1,000.')
+  }
+  await db
+    .update(schema.dollarCards)
+    .set({
+      autoBelow: auto?.below ?? null,
+      autoAmount: auto?.amount ?? null,
+      updatedAt: new Date(),
+    })
+    .where(eq(schema.dollarCards.id, card.id))
+  return dollarCardFor(wallet)
+}
+
+/** When each wallet's card was last topped up automatically, so a slow balance can't double it. */
+const autoTriedAt = new Map<string, number>()
+const AUTO_GAP_MS = 3 * 60_000
+
+/**
+ * Auto top-up (every 30 seconds): each linked card under its line gets its amount from the wallet,
+ * within the day's top-ups and what Tempo still lets the key send. Top-ups Ren sent with a key whose
+ * receipt it never read are read again here, so each one still reaches its card.
+ */
+export async function autoTopUps() {
+  if (!dollarCardLive()) return
+  const unread = await db
+    .select()
+    .from(schema.cardTopups)
+    .where(
+      and(
+        eq(schema.cardTopups.network, net),
+        eq(schema.cardTopups.status, 'quoted'),
+        ne(schema.cardTopups.via, 'wallet'),
+        sql`${schema.cardTopups.txHash} is not null`,
+        lt(schema.cardTopups.updatedAt, new Date(Date.now() - 60_000)),
+      ),
+    )
+    .limit(20)
+  for (const row of unread)
+    await topUpSent(getAddress(row.wallet), row.id, row.txHash as Hex).catch((error) =>
+      console.error('[dollar-card] reading a linked top-up again:', row.id, error.message),
+    )
+
+  const cards = await db
+    .select()
+    .from(schema.dollarCards)
+    .where(
+      and(
+        eq(schema.dollarCards.network, net),
+        eq(schema.dollarCards.state, 'open'),
+        sql`${schema.dollarCards.autoBelow} is not null`,
+        sql`${schema.dollarCards.autoAmount} is not null`,
+      ),
+    )
+    .limit(200)
+  for (const card of cards) {
+    const wallet = getAddress(card.wallet)
+    const last = autoTriedAt.get(card.wallet) ?? 0
+    if (Date.now() - last < AUTO_GAP_MS) continue
+    const holder = await holderOf(wallet)
+    if (!holder?.accountId) continue
+    const cents = await accountBalance(holder.accountId, holder.entityId).catch(() => null)
+    if (cents === null || BigInt(cents) * CENT >= (card.autoBelow as bigint)) continue
+    const amount = card.autoAmount as bigint
+    const left = dailyCap() - (await toppedUpOn(wallet))
+    const take = amount <= left ? amount : (left / CENT) * CENT
+    if (take < AUTO_MIN) continue
+    autoTriedAt.set(card.wallet, Date.now())
+    await pullTopUp(wallet, take, 'auto').catch((error) =>
+      console.error('[dollar-card] auto top-up:', card.wallet, (error as Error).message),
+    )
+  }
+}
 
 /**
  * Moves `amount` off the card to the wallet, free: from the card's account back to Ren's pot at
