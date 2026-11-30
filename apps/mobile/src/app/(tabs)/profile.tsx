@@ -35,7 +35,7 @@ import { Sticker, Txt } from '@/ui/primitives'
  * your keys protect you right now. Your shop is on Home, under Pay.
  */
 export default function Profile() {
-  const { profile, activity, contacts, setCurrency, signOut } = useWallet()
+  const { profile, activity, contacts, setCurrency, signOut, account } = useWallet()
   const stall = useStall()
   const insets = useSafeAreaInsets()
   const [confirmRemove, setConfirmRemove] = useState(false)
@@ -213,6 +213,55 @@ export default function Profile() {
               </Txt>
               <Txt size={13} color={colors.muted} numberOfLines={1}>
                 To your bank or mobile money
+              </Txt>
+            </View>
+            <Icon name="arrow" size={20} />
+          </View>
+        </Sticker>
+      ) : null}
+
+      {/* A backup signer on Tempo (app/backup.tsx): lose the phone, keep the wallet. */}
+      {onTempo ? (
+        <Sticker
+          radius={24}
+          accessibilityLabel="Backup. Lose your phone, keep your wallet"
+          onPress={() => router.push('/backup')}
+          style={{ height: 62, marginTop: 14 }}
+        >
+          <View style={[styles.cashOut, { gap: 14 }]}>
+            <Icon name={account?.config ? 'check' : 'lock'} size={22} />
+            <View style={{ flex: 1 }}>
+              <Txt weight="semi" size={16}>
+                Backup
+              </Txt>
+              <Txt size={13} color={colors.muted} numberOfLines={1}>
+                {account?.config
+                  ? `${account.signers.length} keys, either one approves`
+                  : 'Lose your phone, keep your wallet'}
+              </Txt>
+            </View>
+            <Icon name="arrow" size={20} />
+          </View>
+        </Sticker>
+      ) : null}
+
+      {/* Shared wallets on Tempo (any two of three approve) run in the browser, where this same
+          passkey approves (apps/web components/wallet/shared.tsx). */}
+      {onTempo ? (
+        <Sticker
+          radius={24}
+          accessibilityLabel="Shared wallets. Any two of three approve"
+          onPress={() => void WebBrowser.openBrowserAsync(`${webUrl}/wallet/shared`)}
+          style={{ height: 62, marginTop: 14 }}
+        >
+          <View style={[styles.cashOut, { gap: 14 }]}>
+            <Icon name="user" size={22} />
+            <View style={{ flex: 1 }}>
+              <Txt weight="semi" size={16}>
+                Shared wallets
+              </Txt>
+              <Txt size={13} color={colors.muted} numberOfLines={1}>
+                One wallet, a few of you. Any two of three approve
               </Txt>
             </View>
             <Icon name="arrow" size={20} />

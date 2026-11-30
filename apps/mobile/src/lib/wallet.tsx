@@ -25,6 +25,13 @@ import {
   type LocalAccount,
   type TypedDataDefinition,
 } from 'viem'
+import {
+  approverFor,
+  getWalletAccount,
+  isBackupPasskey,
+  type WalletAccountView,
+  walletsOfKey,
+} from './account'
 import { type Checkout, demoSignIn } from './api'
 import { fundFromFaucet, getBalance, incomingSince, payCharge, sendMoney } from './chain'
 import {
@@ -73,6 +80,11 @@ export const TEST_DOLLARS_DETAIL = 'Ren test dollars'
 export interface Profile {
   name: string
   address: Address
+  /**
+   * The key this phone's passkey derives, when it isn't the wallet's own address: a wallet
+   * recovered with a backup (Tempo T14) keeps its address, and its new key signs for it.
+   */
+  signer?: Address
   currency: DisplayCurrency
   /** Whether the key needs biometrics to read. False only on a dev simulator without Face ID. */
   protected: boolean
@@ -186,6 +198,10 @@ interface Wallet {
   }) => Promise<Entry>
   /** Everything that can spend this wallet's dollars short of the wallet itself (app/keys). */
   keys: Keys
+  /** Who controls this wallet (Tempo T14): its key alone, or its signers with a backup. */
+  account: WalletAccountView | null
+  /** Reads who controls the wallet again, after a backup was added in the browser. */
+  refreshAccount: () => Promise<unknown>
   /** Other dollars this wallet holds on Tempo, which Ren turns into its own (app/other-dollars.tsx). */
   otherDollars: OtherHolding[]
   /** Turns other dollars into Ren's in one transaction this phone signs; Ren pays the fee. */
@@ -476,10 +492,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, [profile, refresh])
 
   /**
-   * The account that signs a payment of `amount`. Inside a live session it answers at once;
-   * otherwise Face ID opens the Keychain, and a new session starts. Every signature goes through here.
+   * This phone's key for a payment of `amount`. Inside a live session it answers at once;
+   * otherwise Face ID opens the Keychain, and a new session starts. Ren's own messages are signed
+   * with it; payments go through `unlock`, which approves as the wallet.
    */
-  const unlock = useCallback(
+  const unlockKey = useCallback(
     async (amount: bigint) => {
       if (!profile) throw new Error('No wallet on this phone')
       const open = sessionAccount(amount)
@@ -488,11 +505,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         // A shared test wallet: its secret came from a password, so a passkey would add nothing.
         const demo = await SecureStore.getItemAsync(DEMO_PRF).catch(() => null)
         if (!demo) throw new Error('Sign in to the demo account again.')
-        return begin(base64urlnopad.decode(demo), profile.address)
+        return begin(base64urlnopad.decode(demo), profile.signer ?? profile.address)
       }
       if (__DEV__ && !profile.protected) {
         const dev = await SecureStore.getItemAsync(DEV_PRF).catch(() => null)
-        if (dev) return begin(base64urlnopad.decode(dev), profile.address)
+        if (dev) return begin(base64urlnopad.decode(dev), profile.signer ?? profile.address)
       }
       const stored = await SecureStore.getItemAsync(PRF, {
         requireAuthentication: true,
@@ -500,7 +517,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       }).catch(() => {
         throw new Error('Face ID was cancelled. Nothing was paid.')
       })
-      if (stored) return begin(base64urlnopad.decode(stored), profile.address)
+      if (stored) return begin(base64urlnopad.decode(stored), profile.signer ?? profile.address)
       // The Keychain copy is gone (a new passcode, a restored phone): ask the passkey itself.
       const asserted = await getPasskeyPrfOutput({
         rpId: passkeyDomain,
@@ -512,9 +529,57 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       const vault = takeVaultOutput()
       if (vault) await keepVaultSecret(vault)
       await keep(asserted.prfOutput)
-      return begin(asserted.prfOutput, profile.address)
+      return begin(asserted.prfOutput, profile.signer ?? profile.address)
     },
     [profile],
+  )
+
+  // Who controls the wallet, as Ren read it from Tempo (Tempo T14): with a backup, every approval
+  // has to carry the configuration, so the phone reads it before approving anything.
+  const [account, setAccount] = useState<WalletAccountView | null>(null)
+  const accountRef = useRef<WalletAccountView | null>(null)
+  const accountReadAt = useRef(0)
+  const refreshAccount = useCallback(async () => {
+    if (!profile || !onTempo) return null
+    const next = await getWalletAccount(profile.address).catch(() => null)
+    if (next) {
+      accountRef.current = next
+      accountReadAt.current = Date.now()
+      setAccount(next)
+    }
+    return next
+  }, [profile])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a different wallet reloads it
+  useEffect(() => {
+    accountRef.current = null
+    setAccount(null)
+    void refreshAccount()
+  }, [profile?.address])
+
+  /**
+   * The account that approves a payment of `amount`: this phone's key, or once the wallet has a
+   * backup (Tempo T14), the wallet as a configurable account with this phone's key attached. Every
+   * payment goes through here.
+   */
+  const unlock = useCallback(
+    async (amount: bigint): Promise<LocalAccount> => {
+      if (!profile) throw new Error('No wallet on this phone')
+      const key = await unlockKey(amount)
+      if (!onTempo) return key
+      // Read again unless just read: a recovery on another device changes it, and Tempo checks the
+      // configuration exactly.
+      const fresh = Date.now() - accountReadAt.current < 30_000
+      const view =
+        fresh && accountRef.current?.address === profile.address
+          ? accountRef.current
+          : ((await refreshAccount()) ?? accountRef.current)
+      if (view?.config && !view.signers.some((s) => isAddressEqual(s.address, key.address)))
+        throw new Error(
+          'This phone was taken off this wallet when it was recovered with its backup.',
+        )
+      return approverFor(view, profile.address, [key]) ?? key
+    },
+    [profile, refreshAccount, unlockKey],
   )
 
   const create = useCallback(async (name: string, currency: DisplayCurrency) => {
@@ -555,10 +620,21 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     }).catch((error) => {
       throw new Error(passkeyProblem(error))
     })
+    // A backup passkey is for recovering a lost phone, never for opening: it would derive an empty
+    // wallet of its own.
+    if (await isBackupPasskey(asserted.credentialId).catch(() => false)) {
+      asserted.prfOutput.fill(0)
+      throw new Error(
+        'That’s your backup passkey, for when you lose your phone. Choose your Ren passkey.',
+      )
+    }
     const vault = takeVaultOutput()
     if (vault) await keepVaultSecret(vault)
     await keep(asserted.prfOutput)
     const account = await begin(asserted.prfOutput)
+    // A recovered wallet keeps its address; this passkey's key is one of its signers now.
+    const wallets = await walletsOfKey(account.address).catch(() => [])
+    const wallet = wallets.find((w) => w.kind === 'personal')?.address ?? account.address
     // Who you are comes back from the vault this passkey sealed, if it sealed one.
     const backup = vault ? await openVault(vault).catch(() => null) : null
     const restoredContacts = (backup?.contacts ?? []).filter((c) =>
@@ -572,7 +648,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     await remove(ACTIVITY, CURSOR, BALANCE)
     const next: Profile = {
       name: backup?.name ?? '',
-      address: account.address,
+      address: wallet,
+      ...(isAddressEqual(wallet, account.address) ? {} : { signer: account.address }),
       currency: (backup?.currency as DisplayCurrency | undefined) ?? 'USD',
       protected: true,
       createdAt: Date.now(),
@@ -760,13 +837,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setStatus('none')
   }, [])
 
+  // Ren's own messages are signed with this phone's key; Ren checks it's one of the wallet's signers.
   const signMessage = useCallback(
-    async (message: string) => (await unlock(0n)).signMessage({ message }),
-    [unlock],
+    async (message: string) => (await unlockKey(0n)).signMessage({ message }),
+    [unlockKey],
   )
   const signTypedData = useCallback(
-    async (typedData: TypedDataDefinition) => (await unlock(0n)).signTypedData(typedData),
-    [unlock],
+    async (typedData: TypedDataDefinition) => (await unlockKey(0n)).signTypedData(typedData),
+    [unlockKey],
   )
 
   const createForDev = useCallback(async (name: string, currency: DisplayCurrency) => {
@@ -863,7 +941,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     [base, record, rememberContact],
   )
 
-  const keys = useKeys({ address: profile?.address ?? null, unlock })
+  const keys = useKeys({ address: profile?.address ?? null, unlock, unlockKey })
 
   const turnIntoDollars = useCallback(
     async (swaps: SwapIn[]) => {
@@ -918,6 +996,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     privacy,
     sendToRen,
     keys,
+    account,
+    refreshAccount,
     otherDollars,
     turnIntoDollars,
   }

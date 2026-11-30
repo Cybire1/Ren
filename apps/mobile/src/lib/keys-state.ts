@@ -200,9 +200,13 @@ const units = (dollars: string) => BigInt(Math.round(Number(dollars) * 1e6))
 export function useKeys({
   address,
   unlock,
+  unlockKey = unlock,
 }: {
   address: Address | null
+  /** The wallet as it approves transactions (a configurable account once it has a backup). */
   unlock: (amount: bigint) => Promise<LocalAccount>
+  /** This phone's key itself, for Ren's own messages (sign-in, approvals), checked by signer. */
+  unlockKey?: (amount: bigint) => Promise<LocalAccount>
 }): Keys {
   const [status, setStatus] = useState<Keys['status']>('signed-out')
   const [given, setGiven] = useState<KeyView[]>([])
@@ -270,7 +274,7 @@ export function useKeys({
       return session.current.token
     setStatus('signing-in')
     try {
-      const account = await unlock(0n)
+      const account = await unlockKey(0n)
       const message = walletSignInMessage({
         address,
         issuedAt: new Date().toISOString(),
@@ -290,7 +294,7 @@ export function useKeys({
       setStatus(error instanceof KeysError && error.status === 409 ? 'unavailable' : 'signed-out')
       throw error
     }
-  }, [address, unlock])
+  }, [address, unlock, unlockKey])
 
   const authed = useCallback(
     async <T>(path: string, init: { method?: 'GET' | 'POST'; body?: unknown } = {}): Promise<T> => {
@@ -587,7 +591,7 @@ export function useKeys({
   const answer = useCallback(
     async (payment: KeyPaymentView, decision: 'approve' | 'decline') => {
       if (!address) throw new Error('Open your wallet first.')
-      const account = await unlock(0n)
+      const account = await unlockKey(0n)
       const message = approvalMessage({
         address,
         paymentId: payment.id,
@@ -605,7 +609,7 @@ export function useKeys({
       await refresh()
       return answered.payment
     },
-    [address, authed, refresh, unlock],
+    [address, authed, refresh, unlock, unlockKey],
   )
 
   const claim = useCallback(

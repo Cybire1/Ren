@@ -1,7 +1,8 @@
 import { router } from 'expo-router'
+import * as WebBrowser from 'expo-web-browser'
 import { useState } from 'react'
 import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native'
-import { isTestnet } from '@/lib/config'
+import { isTestnet, onTempo, webUrl } from '@/lib/config'
 import { type DisplayCurrency, guessCurrency } from '@/lib/money'
 import { useStall } from '@/lib/stall'
 import { colors } from '@/lib/theme'
@@ -95,6 +96,16 @@ export default function Restore() {
       </Rise>
       <View style={styles.footer}>
         <PillButton label="Use my passkey" icon="face" loading={busy} onPress={usePasskey} />
+        {onTempo ? (
+          <View style={{ alignItems: 'center', marginTop: 14 }}>
+            {/* Recovering with a backup (Tempo T14) runs in the browser, where it makes this phone's
+                new passkey; iCloud Keychain brings that passkey back here for Use my passkey. */}
+            <TextLink
+              label="Lost your phone? Recover with a backup"
+              onPress={() => void WebBrowser.openBrowserAsync(`${webUrl}/wallet`)}
+            />
+          </View>
+        ) : null}
         {isTestnet ? (
           <View style={{ alignItems: 'center', marginTop: 14 }}>
             <TextLink label="Sign in with a demo account" onPress={() => router.push('/demo')} />
