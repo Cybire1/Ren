@@ -591,7 +591,9 @@ describe('dollar card (Nuvion)', () => {
       .where(eq(schema.dollarCards.wallet, wallet.toLowerCase()))
     const kept = JSON.stringify(card, (_, v) => (typeof v === 'bigint' ? v.toString() : v))
     expect(kept).not.toContain('5412751234124821')
-    expect(kept).not.toContain('381')
+    // The CVV as a value of its own: as a substring, three digits turn up in ids and timestamps.
+    expect(Object.values(card ?? {}).map(String)).not.toContain('381')
+    expect(Object.keys(card ?? {}).map((k) => k.toLowerCase())).not.toContain('cvv')
   })
 
   it('gives an owner a card under Ren’s own business, with no ID check', async () => {
