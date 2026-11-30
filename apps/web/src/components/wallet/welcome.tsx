@@ -14,6 +14,7 @@ import {
   guessCurrency,
 } from '@/lib/wallet/money'
 import '@/styles/backup.css'
+import { Steps } from './backup'
 import { InAppNote } from './in-app'
 import { short, useWallet } from './provider'
 import { Avatar } from './ui'
@@ -342,6 +343,9 @@ function Recover({ onBack }: { onBack: () => void }) {
           <Icon name="face" size={18} />
         </span>
       </button>
+      {busy && busy !== 'finding' ? (
+        <Steps at={busy} labels={['This device’s passkey', 'Backup approves', 'Wallet open']} />
+      ) : null}
       <p className="w-fine">
         This device makes its own Ren passkey, and your backup approves the swap on Tempo. Your lost
         phone can’t approve anything after this. People you saved on the lost phone may not come

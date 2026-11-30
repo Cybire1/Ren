@@ -12,6 +12,7 @@ import { KeysCard } from './keys'
 import { OtherDollarsCard } from './other-dollars'
 import { PrivateCard } from './private'
 import { isUnnamed, useWallet } from './provider'
+import { TempoAccountCards } from './shared'
 import { ActionTile, Avatar, BalanceCard, EntryRow, isFresh } from './ui'
 
 const greetingFor = (hour: number) =>
@@ -75,6 +76,7 @@ export function Home() {
           <PrivateCard />
           <AllowanceCards />
           <KeysCard />
+          {onTempo ? <TempoAccountCards /> : null}
           {onTempo ? <DollarCardRow /> : null}
         </div>
         <div className="w-home-side">
@@ -136,6 +138,7 @@ export function Home() {
         <PrivateCard />
         <AllowanceCards />
         <KeysCard />
+        {onTempo ? <TempoAccountCards /> : null}
         {/* Beside the keys (the Ren Card is one of them): a card number for anywhere online. */}
         {onTempo ? <DollarCardRow /> : null}
 

@@ -1808,3 +1808,50 @@ button.dcd-print:disabled {
   font-size: 0.75rem;
   font-weight: 650;
 }
+
+/* Motion for the link panel (tokens in globals.css; bk-settle in backup.css is not loaded here). */
+@keyframes dcd-settle {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.dcd-link,
+.dcd-auto-pick {
+  animation: dcd-settle var(--dur-base) var(--ease-out) both;
+}
+
+.dcd-auto-pick button,
+.dcd-link-off {
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.dcd-auto-pick button:active,
+.dcd-link-off:active {
+  transform: scale(0.97);
+  transition-duration: var(--dur-press);
+}
+
+.dcd-link-meter .dcd-blocks i {
+  transition: background-color 380ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dcd-link,
+  .dcd-auto-pick {
+    animation: fade 200ms ease both;
+  }
+
+  .dcd-auto-pick button:active,
+  .dcd-link-off:active {
+    transform: none;
+  }
+}

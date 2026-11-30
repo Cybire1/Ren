@@ -42,6 +42,13 @@
 
   --font: "Manrope", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --spring: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Motion: one feel everywhere. Ease-out for anything entering, leaving or pressed; in-out for
+     something already on screen moving to a new place. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --dur-press: 80ms;
+  --dur-fast: 160ms;
+  --dur-base: 240ms;
 
   color-scheme: light;
 }

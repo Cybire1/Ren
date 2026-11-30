@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { type Address, getAddress, isAddress, isAddressEqual } from 'viem'
 import { Icon } from '@/components/brand'
 import { getWalletAccount, type WalletAccountView } from '@/lib/wallet/account'
@@ -35,6 +35,21 @@ function problemOf(e: unknown) {
 }
 
 const firstName = (name: string) => name.split(' ')[0] || name
+
+/**
+ * Counts real changes to a value after it first arrives (a poll that reads the same balance
+ * doesn't count), so the number can flash softly once each time it changes.
+ */
+function useFlash(value: bigint | null) {
+  const seen = useRef<bigint | null>(null)
+  const [count, setCount] = useState(0)
+  useEffect(() => {
+    if (value === null) return
+    if (seen.current !== null && seen.current !== value) setCount((n) => n + 1)
+    seen.current = value
+  }, [value])
+  return count
+}
 
 // ── The list ────────────────────────────────────────────────────────────────────────────────
 
@@ -92,10 +107,14 @@ export function SharedListScreen() {
       {data?.invites.length ? (
         <>
           <h2 className="bk-label">Invites</h2>
-          {data.invites.map((w) => {
+          {data.invites.map((w, i) => {
             const from = w.members.find((m) => isAddressEqual(m.wallet, w.created_by))
             return (
-              <article key={w.id} className="sh-card sh-invite">
+              <article
+                key={w.id}
+                className="sh-card sh-invite"
+                style={{ '--i': i } as React.CSSProperties}
+              >
                 <div className="sh-card-head">
                   <span className="sh-mark">
                     <Icon name="user" size={18} />
@@ -141,7 +160,7 @@ export function SharedListScreen() {
       ) : data.wallets.length === 0 ? (
         <p className="sh-empty">None yet. Make one, and invite the people you share with.</p>
       ) : (
-        data.wallets.map((w) => <SharedCard key={w.id} wallet={w} />)
+        data.wallets.map((w, i) => <SharedCard key={w.id} wallet={w} index={i} />)
       )}
 
       <Link href="/wallet/shared/new" className="pill pill-block bk-go" data-tone="coral">
@@ -167,8 +186,9 @@ function Faces({ wallet }: { wallet: SharedWallet }) {
   )
 }
 
-function SharedCard({ wallet }: { wallet: SharedWallet }) {
+function SharedCard({ wallet, index }: { wallet: SharedWallet; index: number }) {
   const waiting = wallet.members.filter((m) => m.status === 'invited')
+  const stagger = { '--i': index } as React.CSSProperties
   const body = (
     <>
       <div className="sh-card-head">
@@ -190,11 +210,11 @@ function SharedCard({ wallet }: { wallet: SharedWallet }) {
     </>
   )
   return wallet.status === 'ready' && wallet.address ? (
-    <Link href={`/wallet/shared/${wallet.address}`} className="sh-card">
+    <Link href={`/wallet/shared/${wallet.address}`} className="sh-card" style={stagger}>
       {body}
     </Link>
   ) : (
-    <article className="sh-card" data-state="inviting">
+    <article className="sh-card" data-state="inviting" style={stagger}>
       {body}
     </article>
   )
@@ -320,6 +340,11 @@ export function NewSharedScreen() {
 
       <h2 className="bk-label">How many must approve a payment</h2>
       <div className="sh-threshold">
+        <span
+          className="sh-threshold-pill"
+          aria-hidden="true"
+          style={{ '--n': total, '--at': Math.min(threshold, total) - 1 } as React.CSSProperties}
+        />
         {Array.from({ length: total }, (_, i) => i + 1).map((n) => (
           <button
             key={n}
@@ -393,6 +418,7 @@ export function SharedWalletScreen({ account }: { account: string }) {
     const timer = setInterval(() => void load(), 5000)
     return () => clearInterval(timer)
   }, [load])
+  const flash = useFlash(balance)
 
   if (!profile || !address) return null
   if (!detail || !view)
@@ -499,7 +525,9 @@ export function SharedWalletScreen({ account }: { account: string }) {
         <small>
           {detail.name} · any {detail.threshold} of {detail.members.length}
         </small>
-        <strong>{balance === null ? '—' : formatUsd(balance)}</strong>
+        <strong key={flash} data-flash={flash ? 'yes' : undefined}>
+          {balance === null ? '—' : formatUsd(balance)}
+        </strong>
         <span className="sh-address">
           <code>{short(address)}</code>
           <CopyButton text={address} className="w-copy" />
@@ -589,11 +617,11 @@ export function SharedWalletScreen({ account }: { account: string }) {
       )}
 
       {open.length ? <h2 className="bk-label">Waiting for approval</h2> : null}
-      {open.map((p) => {
+      {open.map((p, i) => {
         const mine = p.answers.find((a) => isAddressEqual(a.member, profile.address))
         const yes = p.answers.filter((a) => a.decision === 'approve').length
         return (
-          <article key={p.id} className="sh-proposal">
+          <article key={p.id} className="sh-proposal" style={{ '--i': i } as React.CSSProperties}>
             <div className="sh-proposal-head">
               <strong>{formatUsd(BigInt(p.amount))}</strong>
               <span>
@@ -660,8 +688,8 @@ export function SharedWalletScreen({ account }: { account: string }) {
         <p className="sh-empty">Payments from {detail.name} show up here.</p>
       ) : (
         <ul className="sh-history">
-          {past.map((p) => (
-            <li key={p.id} data-status={p.status}>
+          {past.map((p, i) => (
+            <li key={p.id} data-status={p.status} style={{ '--i': i } as React.CSSProperties}>
               <span>
                 <strong>{payee(p.to)}</strong>
                 <small>
@@ -687,5 +715,73 @@ export function SharedWalletScreen({ account }: { account: string }) {
         of you approve, and Tempo checks every approval.
       </p>
     </div>
+  )
+}
+
+// ── On Home ─────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * What Tempo T14 gives a Ren wallet, where people look first: a backup, and shared wallets, with
+ * an invite waiting shown the moment there is one.
+ */
+export function TempoAccountCards() {
+  const { profile, account } = useWallet()
+  const [shared, setShared] = useState<{ wallets: number; invites: number } | null>(null)
+  useEffect(() => {
+    if (!profile) return
+    let live = true
+    const load = () =>
+      sharedOf(profile.address)
+        .then((d) => live && setShared({ wallets: d.wallets.length, invites: d.invites.length }))
+        .catch(() => {})
+    void load()
+    const timer = setInterval(load, 10_000)
+    return () => {
+      live = false
+      clearInterval(timer)
+    }
+  }, [profile])
+  if (!profile) return null
+  const backedUp = Boolean(account?.config) && account?.kind === 'personal'
+  const invites = shared?.invites ?? 0
+  return (
+    <>
+      <Link href="/wallet/shared" className={`w-keyscard${invites ? ' w-keyscard-ask' : ''}`}>
+        <span className="w-keyscard-icon sh-home-icon">
+          <Icon name="user" size={20} />
+        </span>
+        <span className="w-keyscard-text">
+          <small>Shared wallets · new on Tempo</small>
+          <strong>
+            {invites
+              ? `${invites} invite${invites === 1 ? '' : 's'} waiting`
+              : shared?.wallets
+                ? `${shared.wallets} shared wallet${shared.wallets === 1 ? '' : 's'}`
+                : 'One wallet, a few of you'}
+          </strong>
+          <span>Any two of three approve each payment</span>
+        </span>
+        <span className="w-privcard-go w-keyscard-arrow" aria-hidden="true">
+          <Icon name="arrow" size={18} />
+        </span>
+      </Link>
+      <Link href="/wallet/backup" className="w-keyscard">
+        <span className={`w-keyscard-icon ${backedUp ? 'sh-home-icon' : 'w-keyscard-icon-key'}`}>
+          <Icon name={backedUp ? 'check' : 'shield'} size={20} />
+        </span>
+        <span className="w-keyscard-text">
+          <small>Backup · new on Tempo</small>
+          <strong>{backedUp ? 'Backed up' : 'Lose your phone, keep your wallet'}</strong>
+          <span>
+            {backedUp
+              ? `${account?.signers.length ?? 2} keys, either one approves`
+              : 'Add a backup passkey in a minute'}
+          </span>
+        </span>
+        <span className="w-privcard-go w-keyscard-arrow" aria-hidden="true">
+          <Icon name="arrow" size={18} />
+        </span>
+      </Link>
+    </>
   )
 }

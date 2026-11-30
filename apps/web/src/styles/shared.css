@@ -379,3 +379,142 @@ a.sh-card:active {
 .sh-history li[data-status="failed"] {
   opacity: 0.6;
 }
+
+.sh-home-icon {
+  background: var(--teal);
+  color: #fff;
+}
+
+/* ── Motion (tokens in globals.css; bk-settle in backup.css) ─────────────────────────────────── */
+.sh-card,
+.sh-proposal,
+.sh-balance,
+.sh-faces,
+.sh-pay,
+.sh-history li,
+.sh-empty {
+  animation: bk-settle var(--dur-base) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+
+a.sh-card,
+.sh-person,
+.sh-threshold button,
+.sh-actions .mini,
+.sh-proposal .mini {
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+a.sh-card:active,
+.sh-person:active,
+.sh-threshold button:active,
+.sh-actions .mini:active,
+.sh-proposal .mini:active {
+  transform: scale(0.97);
+  transition-duration: var(--dur-press);
+}
+
+/* How many must approve: one pill slides to the choice; a tap mid-slide just changes course. */
+.sh-threshold {
+  position: relative;
+  gap: 0;
+  padding: 0.25rem;
+  border: 2px solid var(--line);
+  border-radius: 1.15rem;
+  background: var(--surface);
+}
+
+.sh-threshold-pill {
+  position: absolute;
+  top: 0.25rem;
+  bottom: 0.25rem;
+  left: 0.25rem;
+  width: calc((100% - 0.5rem) / var(--n, 3));
+  border-radius: 0.85rem;
+  background: var(--teal);
+  transform: translateX(calc(var(--at, 0) * 100%));
+  transition: transform 320ms var(--ease-out);
+  pointer-events: none;
+}
+
+.sh-threshold button,
+.sh-threshold button[data-on="yes"] {
+  position: relative;
+  border: 0;
+  background: transparent;
+}
+
+.sh-threshold button[data-on="yes"] {
+  color: #fff;
+}
+
+/* Approvals fill in as people say yes. */
+.sh-progress i {
+  position: relative;
+  overflow: hidden;
+}
+
+.sh-progress i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--teal);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 380ms var(--ease-out);
+}
+
+.sh-progress i[data-on="yes"] {
+  background: var(--sunken);
+}
+
+.sh-progress i[data-on="yes"]::after {
+  transform: scaleX(1);
+}
+
+/* A balance that changed: a soft tint behind it for a moment, then gone. */
+@keyframes sh-flash {
+  from {
+    background-color: color-mix(in srgb, var(--teal) 32%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+.sh-balance > strong[data-flash="yes"] {
+  margin: 0 -0.35rem;
+  padding: 0 0.35rem;
+  border-radius: 0.6rem;
+  animation: sh-flash 1.2s var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sh-card,
+  .sh-proposal,
+  .sh-balance,
+  .sh-faces,
+  .sh-pay,
+  .sh-history li,
+  .sh-empty {
+    animation: fade 200ms ease both;
+  }
+
+  .sh-threshold-pill,
+  .sh-progress i::after {
+    transition: none;
+  }
+
+  a.sh-card:active,
+  .sh-person:active,
+  .sh-threshold button:active,
+  .sh-actions .mini:active,
+  .sh-proposal .mini:active {
+    transform: none;
+  }
+}

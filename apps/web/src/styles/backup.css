@@ -298,3 +298,131 @@
   font-size: 1rem;
   box-sizing: border-box;
 }
+
+/* ── Motion (tokens in globals.css) ───────────────────────────────────────────────────────────
+   Content settles in once, when it first appears (a list item when it arrives, not on every
+   refresh); presses answer on pointer-down; steps and approvals fill as they happen. */
+@keyframes bk-settle {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.bk-hero,
+.bk-pair,
+.bk-label,
+.bk-places,
+.bk-signers,
+.bk-rules,
+.bk-how,
+.bk-recover-found,
+.bk-steps {
+  animation: bk-settle var(--dur-base) var(--ease-out) both;
+}
+
+.bk-pair,
+.bk-signers {
+  animation-delay: 40ms;
+}
+
+.bk-label,
+.bk-rules {
+  animation-delay: 80ms;
+}
+
+.bk-places,
+.bk-how {
+  animation-delay: 110ms;
+}
+
+.bk-places button,
+.bk-go,
+.bk-input {
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.bk-places button:active,
+.bk-go:active {
+  transform: scale(0.97);
+  transition-duration: var(--dur-press);
+}
+
+.bk-input:focus {
+  border-color: var(--teal);
+  outline: none;
+}
+
+/* The backup key in the pair lights up as it's made. */
+.bk-key {
+  transition:
+    border-color var(--dur-base) var(--ease-out),
+    background-color var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out);
+}
+
+/* Steps of a change on Tempo (adding a backup, recovering): each lights as it's reached. */
+.bk-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.4rem;
+  margin: 0.75rem 0.1rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bk-steps li {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--muted);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  transition: color var(--dur-base) var(--ease-out);
+}
+
+.bk-steps li::before {
+  content: "";
+  height: 0.3rem;
+  border-radius: 999px;
+  background: linear-gradient(var(--teal), var(--teal)) left / 0% 100% no-repeat var(--sunken);
+  transition: background-size 420ms var(--ease-out);
+}
+
+.bk-steps li[data-state="now"],
+.bk-steps li[data-state="done"] {
+  color: var(--ink);
+}
+
+.bk-steps li[data-state="now"]::before {
+  background-size: 55% 100%;
+}
+
+.bk-steps li[data-state="done"]::before {
+  background-size: 100% 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bk-hero,
+  .bk-pair,
+  .bk-label,
+  .bk-places,
+  .bk-signers,
+  .bk-rules,
+  .bk-how,
+  .bk-recover-found,
+  .bk-steps {
+    animation: fade 200ms ease both;
+  }
+
+  .bk-places button:active,
+  .bk-go:active {
+    transform: none;
+  }
+}

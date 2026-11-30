@@ -20,6 +20,21 @@ const STEP_WORDS: Record<Step, string> = {
   tempo: 'Adding it on Tempo…',
   saving: 'Saving…',
 }
+const STEP_ORDER: Step[] = ['passkey', 'tempo', 'saving']
+
+/** The three steps of a change on Tempo, each lighting as it's reached. */
+export function Steps({ at, labels }: { at: Step; labels: [string, string, string] }) {
+  const now = STEP_ORDER.indexOf(at)
+  return (
+    <ol className="bk-steps" aria-label="Progress">
+      {labels.map((label, i) => (
+        <li key={label} data-state={i < now ? 'done' : i === now ? 'now' : 'next'}>
+          {label}
+        </li>
+      ))}
+    </ol>
+  )
+}
 
 const when = (iso: string) =>
   new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -40,6 +55,8 @@ export function BackupScreen() {
   const here = (profile.signer ?? profile.address).toLowerCase()
   const add = async () => {
     setError(null)
+    // Answer the tap at once: opening the wallet may ask for the passkey before anything else shows.
+    setStep('passkey')
     try {
       await addBackup(place, setStep)
     } catch (e) {
@@ -161,9 +178,13 @@ export function BackupScreen() {
           {step ? <span className="spinner" aria-hidden="true" /> : <Icon name="plus" size={18} />}
         </span>
       </button>
-      <p className="bk-fine">
-        Your wallet keeps its address, balance and keys. Ren pays the network fee.
-      </p>
+      {step ? (
+        <Steps at={step} labels={['Backup passkey', 'Added on Tempo', 'Saved']} />
+      ) : (
+        <p className="bk-fine">
+          Your wallet keeps its address, balance and keys. Ren pays the network fee.
+        </p>
+      )}
     </div>
   )
 }
