@@ -19,7 +19,10 @@ COPY packages/tempo packages/tempo
 # service variables as build arguments): which chain, and the domain passkeys belong to.
 ARG NEXT_PUBLIC_KOVA_CHAIN
 ARG NEXT_PUBLIC_KOVA_PASSKEY_DOMAIN
-ENV NEXT_PUBLIC_KOVA_CHAIN=$NEXT_PUBLIC_KOVA_CHAIN NEXT_PUBLIC_KOVA_PASSKEY_DOMAIN=$NEXT_PUBLIC_KOVA_PASSKEY_DOMAIN
+# The API's address, for the routes that serve it at this site's own address (/v1, /mcp), which
+# Next fixes at build time (next.config.ts).
+ARG KOVA_API_URL
+ENV NEXT_PUBLIC_KOVA_CHAIN=$NEXT_PUBLIC_KOVA_CHAIN NEXT_PUBLIC_KOVA_PASSKEY_DOMAIN=$NEXT_PUBLIC_KOVA_PASSKEY_DOMAIN KOVA_API_URL=$KOVA_API_URL
 COPY apps/web apps/web
 RUN pnpm --filter "@kova/web..." build
 
