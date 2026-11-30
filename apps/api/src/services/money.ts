@@ -1,10 +1,11 @@
 import { schema, uuidv7 } from '@kova/db'
 import { MONEY_SIGNATURE_MAX_AGE, type MoneyFeature, moneyActionMessage } from '@kova/tempo'
 import { and, eq } from 'drizzle-orm'
-import { type Address, type Hex, isAddressEqual, recoverMessageAddress } from 'viem'
+import type { Address, Hex } from 'viem'
 import { config } from '../config.js'
 import { db } from '../db.js'
 import { KovaError } from '../errors.js'
+import { walletSigned } from './signers.js'
 
 /**
  * What the dollar card and cash-outs abroad share: the wallet's signature on a request that changes
@@ -25,12 +26,12 @@ export async function requireWalletSignature(
     throw new KovaError('invalid_request', 'Expected the wallet’s signature.')
   if (Math.abs(Date.now() / 1000 - signedAt) > MONEY_SIGNATURE_MAX_AGE)
     throw new KovaError('invalid_request', 'That was signed too long ago. Try again.')
-  const signer = await recoverMessageAddress({
-    message: moneyActionMessage(wallet, action, signedAt, detail),
-    signature: signature as Hex,
-  }).catch(() => null)
-  if (!signer || !isAddressEqual(signer, wallet))
-    throw new KovaError('forbidden', 'Only this wallet can do that.')
+  const signed = await walletSigned(
+    wallet,
+    moneyActionMessage(wallet, action, signedAt, detail),
+    signature as Hex,
+  )
+  if (!signed) throw new KovaError('forbidden', 'Only this wallet can do that.')
 }
 
 export async function hasRequested(wallet: Address, feature: MoneyFeature): Promise<boolean> {

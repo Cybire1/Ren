@@ -21,6 +21,7 @@ import { decodeId } from '../ids.js'
 import { openAgentKey, sameSecret, tokenHash } from '../secrets.js'
 import { type KeyPaymentRow, type KeyRow, keyRow, onChainKey, requireKeys } from './keys.js'
 import { settleFromReceipt } from './settle.js'
+import { walletSigned } from './signers.js'
 
 /**
  * What an AI agent does with its key, through Ren.
@@ -596,10 +597,7 @@ export async function answerApproval(input: {
     amount: formatAmount(payment.amount),
     to: payment.origin ?? getAddress(payment.recipient),
   })
-  const signer = await recoverMessageAddress({ message, signature: input.signature }).catch(
-    () => null,
-  )
-  if (!signer || !isAddressEqual(signer, input.owner))
+  if (!(await walletSigned(getAddress(input.owner), message, input.signature)))
     throw new KovaError('forbidden', 'Only the wallet that owns this key can answer for it.')
 
   // Claim it, so two answers can't both act.

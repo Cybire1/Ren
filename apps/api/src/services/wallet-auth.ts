@@ -13,6 +13,7 @@ import { network } from '../chain.js'
 import { KovaError } from '../errors.js'
 import { claimOnce } from '../kv.js'
 import { keysSubkey, sameSecret } from '../secrets.js'
+import { walletSigned } from './signers.js'
 
 /**
  * A wallet signing in to Ren's API for a while, so its owner's screens (keys, approvals,
@@ -53,11 +54,7 @@ export async function signInWallet(input: {
   if (!(age > -60_000 && age < MESSAGE_MAX_AGE_MS))
     throw new KovaError('invalid_request', 'That sign-in ran out. Try again.')
 
-  const signer = await recoverMessageAddress({
-    message: input.message,
-    signature: input.signature,
-  }).catch(() => null)
-  if (!signer || !isAddressEqual(signer, input.address))
+  if (!(await walletSigned(getAddress(input.address), input.message, input.signature)))
     throw new KovaError('forbidden', 'Only the wallet itself can sign in to its keys.')
   // One signed message signs in once, on any instance, for as long as it could be used at all.
   const now = Date.now()

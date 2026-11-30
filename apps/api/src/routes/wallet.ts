@@ -21,6 +21,7 @@ import { relayAuthorization } from '../relay.js'
 import { depositAddress, depositsTo, isSource, SOURCES } from '../services/deposits.js'
 import { giveTestDollars } from '../services/faucet.js'
 import { cashOutFor, topUpFor } from '../services/ramp.js'
+import { walletSigned } from '../services/signers.js'
 import { walletHistory } from '../tempo/history.js'
 import { indexedThrough } from '../workers/watcher.js'
 
@@ -276,11 +277,7 @@ export const walletRoutes = new Hono()
     if (!parsed.success)
       throw new KovaError('invalid_request', 'Expected { public_key, signature }.')
     const { public_key, signature } = parsed.data
-    const signer = await recoverMessageAddress({
-      message: noteKeyMessage(address, public_key),
-      signature: signature as Hex,
-    }).catch(() => null)
-    if (!signer || !isAddressEqual(signer, address))
+    if (!(await walletSigned(address, noteKeyMessage(address, public_key), signature as Hex)))
       throw new KovaError('forbidden', 'Only the wallet itself can publish its note key.')
     limit(
       `note-key:${address.toLowerCase()}`,
@@ -372,11 +369,13 @@ export const walletRoutes = new Hono()
     const { ciphertext, nonce, signed_at, signature } = parsed.data
     if (Math.abs(Date.now() / 1000 - signed_at) > 300)
       throw new KovaError('invalid_request', 'This backup was signed too long ago. Try again.')
-    const signer = await recoverMessageAddress({
-      message: vaultMessage(id, ciphertext, nonce, signed_at),
-      signature: signature as Hex,
-    }).catch(() => null)
-    if (!signer || !isAddressEqual(signer, id))
+    if (
+      !(await walletSigned(
+        getAddress(id),
+        vaultMessage(id, ciphertext, nonce, signed_at),
+        signature as Hex,
+      ))
+    )
       throw new KovaError('forbidden', 'Only this vault’s own key can replace it.')
     limit(
       `vault:${id.toLowerCase()}`,

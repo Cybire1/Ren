@@ -245,6 +245,184 @@ export const walletKeys = pgTable(
 )
 
 /**
+ * A wallet controlled by more than one key (Tempo T14 configurable accounts): a person's wallet
+ * with a backup, upgraded in place at the same address, or a shared wallet several people approve.
+ * Tempo stores only a hash of the configuration, so Ren keeps the configuration itself (salt,
+ * version, threshold, signers), always read from the chain's own event and checked against that
+ * hash before it is saved. A wallet with no row here is a single-key wallet.
+ */
+export const walletAccounts = pgTable(
+  'wallet_accounts',
+  {
+    id: id(),
+    network: network('network').notNull(),
+    /** Lowercase. The wallet's address, which never changes. */
+    address: address('address').notNull(),
+    /** personal: one person's wallet with a backup. shared: several people, a threshold. */
+    kind: text('kind').notNull().default('personal'),
+    /** A shared wallet's name, as its members see it. */
+    name: text('name'),
+    salt: text('salt').notNull(),
+    /** Bumps by one with every change to the signers; 1 right after an in-place upgrade. */
+    version: bigint('version', { mode: 'bigint' }).notNull(),
+    threshold: integer('threshold').notNull(),
+    /** The transaction that set this configuration. */
+    txHash: text('tx_hash'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('wallet_accounts_address_idx').on(t.address, t.network)],
+)
+
+/**
+ * One signer of a configurable wallet: a key that approves for it, with its weight. A passkey keeps
+ * its credential id and public key, since WebAuthn gives the public key only once, at creation, and
+ * it's needed to sign with the passkey again (and to find the wallet when recovering with it).
+ */
+export const walletSigners = pgTable(
+  'wallet_signers',
+  {
+    id: id(),
+    network: network('network').notNull(),
+    /** Lowercase. The wallet this key signs for. */
+    account: address('account').notNull(),
+    /** Lowercase. The signer's address on Tempo. */
+    signer: address('signer').notNull(),
+    weight: integer('weight').notNull().default(1),
+    /** key: a Ren wallet key (secp256k1, from a passkey). passkey: a WebAuthn passkey itself. */
+    kind: text('kind').notNull(),
+    label: text('label').notNull(),
+    /** A shared wallet's member: the Ren wallet of the person this key belongs to. Lowercase. */
+    member: address('member'),
+    credentialId: text('credential_id'),
+    publicKey: text('public_key'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('wallet_signers_account_signer_idx').on(t.account, t.signer, t.network),
+    index('wallet_signers_signer_idx').on(t.signer, t.network),
+    index('wallet_signers_credential_idx').on(t.credentialId),
+  ],
+)
+
+/**
+ * A passkey made as a backup, before its wallet's upgrade lands: Ren keeps its public key from the
+ * moment WebAuthn hands it over, so a slow or failed upgrade never loses the only copy.
+ */
+export const pendingPasskeys = pgTable(
+  'pending_passkeys',
+  {
+    id: id(),
+    network: network('network').notNull(),
+    account: address('account').notNull(),
+    signer: address('signer').notNull(),
+    credentialId: text('credential_id').notNull(),
+    publicKey: text('public_key').notNull(),
+    label: text('label').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('pending_passkeys_credential_idx').on(t.credentialId)],
+)
+
+/**
+ * A shared wallet in the making (Tempo T14): a name, a threshold (any two of three) and the people
+ * in it. Each person joins with their own Ren key; once everyone has, its address is known (Tempo
+ * derives it from the signers, threshold and salt) and it becomes a wallet in walletAccounts.
+ */
+export const sharedWallets = pgTable(
+  'shared_wallets',
+  {
+    id: id(),
+    network: network('network').notNull(),
+    name: text('name').notNull(),
+    threshold: integer('threshold').notNull(),
+    salt: text('salt').notNull(),
+    /** Lowercase. Who made it. */
+    createdBy: address('created_by').notNull(),
+    /** Lowercase. Known once everyone has joined. */
+    address: address('address'),
+    /** inviting, until everyone has joined; then ready. */
+    status: text('status').notNull().default('inviting'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('shared_wallets_address_idx').on(t.address, t.network)],
+)
+
+/** One person in a shared wallet: invited, then joined with their own Ren key (or declined). */
+export const sharedMembers = pgTable(
+  'shared_members',
+  {
+    id: id(),
+    sharedId: uuid('shared_id').notNull(),
+    network: network('network').notNull(),
+    /** Lowercase. Their Ren wallet. */
+    member: address('member').notNull(),
+    /** Their name, as the person who invited them wrote it. */
+    name: text('name').notNull(),
+    /** Lowercase. The key they approve with, once they join. */
+    signer: address('signer'),
+    /** invited, joined or declined. */
+    status: text('status').notNull().default('invited'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('shared_members_member_idx').on(t.sharedId, t.member),
+    index('shared_members_wallet_idx').on(t.member, t.network),
+  ],
+)
+
+/**
+ * A payment someone proposed from a shared wallet: the exact Tempo transaction, prepared once, that
+ * each approver signs on their own device. It goes once enough of them have.
+ */
+export const sharedProposals = pgTable(
+  'shared_proposals',
+  {
+    id: id(),
+    network: network('network').notNull(),
+    /** Lowercase. The shared wallet. */
+    account: address('account').notNull(),
+    /** Lowercase. Who proposed it. */
+    createdBy: address('created_by').notNull(),
+    /** Lowercase. Who it pays. */
+    recipient: address('recipient').notNull(),
+    amount: amount('amount').notNull(),
+    note: text('note'),
+    /** The prepared transaction request, with bigints as { $n: "…" }. */
+    request: jsonb('request').$type<Record<string, unknown>>().notNull(),
+    /** open, sent, declined, expired or failed. */
+    status: text('status').notNull().default('open'),
+    txHash: text('tx_hash'),
+    problem: text('problem'),
+    /** The relay's fee signature runs out an hour after it's prepared; approvals have until then. */
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('shared_proposals_account_idx').on(t.account, t.network, t.createdAt)],
+)
+
+/** One person's answer to a proposed payment: their approval of the exact transaction, or no. */
+export const sharedApprovals = pgTable(
+  'shared_approvals',
+  {
+    id: id(),
+    proposalId: uuid('proposal_id').notNull(),
+    /** Lowercase. */
+    member: address('member').notNull(),
+    signer: address('signer').notNull(),
+    /** approve or decline. */
+    decision: text('decision').notNull(),
+    /** The owner approval Tempo checks, for an approve. */
+    signature: text('signature'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('shared_approvals_member_idx').on(t.proposalId, t.member)],
+)
+
+/**
  * Every payment a key asked Ren to make, paid or not: an agent's audit log. A payment over the
  * key's approval line waits here for its owner, and is paid only once they say yes.
  */

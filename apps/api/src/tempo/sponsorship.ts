@@ -35,7 +35,16 @@ export interface FillRequest {
 export type SponsorDecision =
   | {
       sponsor: true
-      kind: 'charge' | 'send' | 'private' | 'key' | 'cashout' | 'swap' | 'payout' | 'card-topup'
+      kind:
+        | 'charge'
+        | 'send'
+        | 'private'
+        | 'key'
+        | 'account'
+        | 'cashout'
+        | 'swap'
+        | 'payout'
+        | 'card-topup'
     }
   | { sponsor: false; reason: string }
 
@@ -123,6 +132,31 @@ function keyChangeProblem(
   return undefined
 }
 
+/** Changes to who controls a wallet, per wallet per day: adding a backup, recovering, members. */
+const ACCOUNT_CHANGES_A_DAY = 10
+const ACCOUNT_CHANGES = [
+  Selectors.configurableAccount.upgradeAccount,
+  Selectors.configurableAccount.updateConfig,
+]
+
+/**
+ * A wallet changing who controls it (Tempo T14, services/signers.ts): upgrading in place to add a
+ * backup (`upgradeAccount`, which only the wallet's own key can sign), or changing its signers
+ * (`updateConfig`, which only signers reaching its threshold can approve). Tempo checks who signed;
+ * Ren pays the fee for one such call on its own, a few a day per wallet.
+ */
+function accountChangeProblem(
+  calls: readonly { to?: Address | undefined; data?: Hex | undefined }[],
+): string | null | undefined {
+  const [call] = calls
+  if (!calls.some((c) => c.to && isAddressEqual(c.to, Addresses.configurableAccount)))
+    return undefined
+  if (calls.length !== 1 || !call?.data) return 'an account change is sponsored on its own'
+  if (!ACCOUNT_CHANGES.some((selector) => call.data?.startsWith(selector)))
+    return 'only upgrades and signer changes are sponsored'
+  return null
+}
+
 /**
  * Decides whether Kova pays the fee for a transaction on Tempo.
  *
@@ -165,6 +199,15 @@ export async function shouldSponsor(
     if (!(await takeKeyChange(request.from)))
       return { sponsor: false, reason: 'daily key changes used up' }
     return { sponsor: true, kind: 'key' }
+  }
+
+  const accountChange = accountChangeProblem(calls)
+  if (accountChange !== undefined) {
+    if (accountChange) return { sponsor: false, reason: accountChange }
+    if (!request.from) return { sponsor: false, reason: 'no sender' }
+    if (!(await takeSponsorship(request.from, 'account', ACCOUNT_CHANGES_A_DAY)))
+      return { sponsor: false, reason: 'daily account changes used up' }
+    return { sponsor: true, kind: 'account' }
   }
 
   const swap = swapProblem(calls)

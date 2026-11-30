@@ -18,6 +18,8 @@
     "menu:read": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.tempo src/scripts/read-menu.ts",
     "mainnet:check": "tsx --env-file=.env.mainnet src/scripts/mainnet-check.ts",
     "keys:e2e": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.tempo src/scripts/keys-e2e.ts",
+    "accounts:e2e": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.tempo src/scripts/accounts-e2e.ts",
+    "shared:e2e": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.tempo src/scripts/shared-e2e.ts",
     "card-funding:e2e": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.tempo src/scripts/card-funding-e2e.ts",
     "naira:e2e": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.tempo src/scripts/naira-e2e.ts",
     "private:e2e": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.tempo src/scripts/private-e2e.ts",

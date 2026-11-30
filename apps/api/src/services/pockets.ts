@@ -24,6 +24,7 @@ import { relayAuthorization } from '../relay.js'
 import { hashSecret, openKey, sealKey, secretMatches } from '../secrets.js'
 import type { PaymentIntent } from './intents.js'
 import { settleFromReceipt } from './settle.js'
+import { walletSigned } from './signers.js'
 import { sendSms, sendSmsLater } from './sms.js'
 
 export type Pocket = typeof schema.ussdPockets.$inferSelect
@@ -63,10 +64,7 @@ export async function checkOwner(
     throw new KovaError('invalid_request', 'That approval is too old. Try again.')
   if (pocket && change.signedAt <= pocket.lastSignedAt)
     throw new KovaError('invalid_request', 'That approval was already used.')
-  const signer = await recoverMessageAddress({ message: pocketMessage(change), signature }).catch(
-    () => null,
-  )
-  if (!signer || !isAddressEqual(signer, change.wallet))
+  if (!(await walletSigned(getAddress(change.wallet), pocketMessage(change), signature)))
     throw new KovaError('forbidden', 'Only the wallet itself can change its pocket.')
 }
 

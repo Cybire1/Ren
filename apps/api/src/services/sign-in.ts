@@ -1,6 +1,6 @@
 import { schema, uuidv7 } from '@kova/db'
 import { and, eq, gt, isNull, lt } from 'drizzle-orm'
-import { type Address, getAddress, type Hex, verifyMessage } from 'viem'
+import { type Address, getAddress, type Hex } from 'viem'
 import {
   createSiweMessage,
   generateSiweNonce,
@@ -12,6 +12,7 @@ import { network, onTempo } from '../chain.js'
 import { config, isProduction } from '../config.js'
 import { db } from '../db.js'
 import { KovaError } from '../errors.js'
+import { walletSigned } from './signers.js'
 
 /**
  * Signing in with a wallet (Sign-In with Ethereum, EIP-4361), so a shop's owner signs in the way
@@ -115,11 +116,9 @@ export async function verifyChallenge(input: {
     throw new KovaError('invalid_request', 'That sign-in was made for another site.')
   if (!validateSiweMessage({ message: fields, time: new Date() })) throw expired()
 
-  const signed = await verifyMessage({
-    address,
-    message: input.message,
-    signature: input.signature,
-  }).catch(() => false)
+  // A wallet with a backup (Tempo T14) has code at its address, so a contract check would refuse a
+  // key's signature: Ren asks instead whether the key that signed is one of the wallet's own.
+  const signed = await walletSigned(getAddress(address), input.message, input.signature)
   if (!signed) throw new KovaError('unauthorized', 'That signature isn’t from this wallet.')
 
   const challenge = await db.query.signInChallenges.findFirst({

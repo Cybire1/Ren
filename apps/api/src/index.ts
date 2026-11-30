@@ -23,6 +23,8 @@ import { orderRoutes } from './routes/orders.js'
 import { payoutRoutes } from './routes/payouts.js'
 import { rateRoutes } from './routes/rates.js'
 import { reportRoutes } from './routes/reports.js'
+import { sharedRoutes } from './routes/shared.js'
+import { signerRoutes } from './routes/signers.js'
 import { stallRoutes } from './routes/stalls.js'
 import { terminalRoutes } from './routes/terminals.js'
 import { travelRoutes } from './routes/travel.js'
@@ -68,6 +70,8 @@ app.route('/v1', insightRoutes)
 app.route('/v1', walletRoutes)
 app.route('/v1', ussdRoutes)
 app.route('/v1', keyRoutes)
+app.route('/v1', signerRoutes)
+app.route('/v1', sharedRoutes)
 app.route('/v1', nairaRoutes)
 // The dollar card and cash-outs abroad, through Nuvion (off without its key, and on a test network
 // with anything but its sandbox).
