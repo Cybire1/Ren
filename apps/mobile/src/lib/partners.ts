@@ -56,6 +56,13 @@ export interface DollarCard {
     name: string
   }
   topups?: { today: string; left: string; treasury: Address }
+  /**
+   * The card's funding key: a Tempo access key Ren holds that pays only the card, up to a day's
+   * top-ups plus fee. Linked, a top-up needs nothing from the wallet, and can happen on its own.
+   */
+  funding?: CardFunding
+  /** Auto top-up: add `amount` whenever the card drops under `below` (base units). */
+  auto?: { below: string; amount: string } | null
   activity?: Array<{
     id: string
     kind: 'spend' | 'refund' | 'topup' | 'check' | 'withdraw'
@@ -65,6 +72,25 @@ export interface DollarCard {
     at: string
   }>
 }
+
+export type CardFunding =
+  | { linked: false; pending_id: string | null }
+  | {
+      linked: true
+      id: string
+      key_id: Address
+      /** On at Tempo: authorized, not revoked, not expired. */
+      working: boolean
+      /** The most the key may send a day, base units. */
+      limit: string
+      /** What Tempo still lets it send today, and when that renews. */
+      remaining: string | null
+      renews_at: string | null
+      expires_at: string
+      /** The only address it may pay: the card's funding address. */
+      pays_only: Address | null
+      authorized_tx: Hex | null
+    }
 
 export interface CardDetails {
   /** mastercard, visa or other. */
@@ -241,3 +267,65 @@ export async function startCardTopUp(address: Address, sign: Sign, amount: bigin
 /** Step two, after the wallet sent that transfer on Tempo: Ren checks it and loads the card. */
 export const finishCardTopUp = (address: Address, id: string, txHash: Hex) =>
   call<DollarCard>(`${address}/dollar-card/top-up/${id}/sent`, { tx_hash: txHash })
+
+/** The terms this wallet signs to put the card's funding key on Tempo (keys-state Authorization). */
+export interface CardLink {
+  id: string
+  authorize: {
+    key_id: Address
+    key_type: 'secp256k1' | 'p256'
+    public_key: Hex | null
+    token: Address
+    limit: string
+    limit_units: string
+    period: number
+    expiry: number
+    payees: 'anyone' | Address[]
+  }
+}
+
+/** Linking, step one: Ren makes the card's funding key and answers its terms. */
+export async function startCardLink(address: Address, sign: Sign) {
+  return call<CardLink>(
+    `${address}/dollar-card/link`,
+    await signed(address, sign, 'dollar-card-link'),
+  )
+}
+
+/** Linking, step two: the key is on Tempo. Ren checks the chain and switches it on. */
+export const confirmCardLink = (address: Address, id: string, txHash: Hex) =>
+  call<DollarCard>(`${address}/dollar-card/link/${id}/confirm`, { tx_hash: txHash })
+
+/** Unlinks: Ren forgets the key; `txHash` is its revoke on Tempo, when the wallet sent one. */
+export async function unlinkCard(address: Address, sign: Sign, txHash?: Hex) {
+  return call<DollarCard>(`${address}/dollar-card/unlink`, {
+    ...(txHash ? { tx_hash: txHash } : {}),
+    ...(await signed(address, sign, 'dollar-card-unlink')),
+  })
+}
+
+/** A linked top-up: Ren sends it with the card's key, so the wallet sends nothing. */
+export async function pullCardTopUp(address: Address, sign: Sign, amount: bigint) {
+  return call<DollarCard>(`${address}/dollar-card/top-up/pull`, {
+    amount: amount.toString(),
+    ...(await signed(address, sign, 'dollar-card-top-up', amount.toString())),
+  })
+}
+
+/** Auto top-up on (add `amount` when the card drops under `below`) or off (null). */
+export async function setCardAutoTopUp(
+  address: Address,
+  sign: Sign,
+  auto: { below: bigint; amount: bigint } | null,
+) {
+  return call<DollarCard>(`${address}/dollar-card/auto`, {
+    below: auto ? auto.below.toString() : null,
+    amount: auto ? auto.amount.toString() : null,
+    ...(await signed(
+      address,
+      sign,
+      'dollar-card-auto',
+      auto ? `${auto.below} ${auto.amount}` : 'off',
+    )),
+  })
+}

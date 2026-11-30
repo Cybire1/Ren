@@ -17,6 +17,7 @@ import { colors } from '@/lib/theme'
 import { useWallet } from '@/lib/wallet'
 import { Reni, ReniPeek } from '@/ui/art'
 import { CardClosed, DeleteCardLink } from '@/ui/CardDelete'
+import { CardLink } from '@/ui/CardLink'
 import { DollarCardFace } from '@/ui/DollarCardFace'
 import { Icon, type IconName } from '@/ui/Icon'
 import { NotYet, problemOf, SandboxNote, useMoney } from '@/ui/Money'
@@ -434,6 +435,7 @@ function CardHome({
             onPress={() => void freeze(true)}
           />
         </View>
+        <CardLink data={data} onChange={onChange} />
         <View style={styles.activity}>
           {(data.activity ?? []).length === 0 ? (
             <Txt size={15} color={colors.muted}>

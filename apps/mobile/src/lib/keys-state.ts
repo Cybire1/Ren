@@ -71,7 +71,7 @@ export interface KeyPaymentView {
   decided_at: string | null
 }
 
-interface Authorization {
+export interface Authorization {
   key_id: Address
   key_type: 'secp256k1' | 'p256'
   token: Address
@@ -128,6 +128,10 @@ export interface Keys {
   answer: (payment: KeyPaymentView, decision: 'approve' | 'decline') => Promise<KeyPaymentView>
   /** This wallet's signed-in token for Ren's API (keys, cash-outs), signing in if it must. */
   token: () => Promise<string>
+  /** Puts a key Ren made on Tempo with its terms, signed by this wallet; Ren pays the fee. */
+  authorizeOnChain: (authorization: Authorization) => Promise<Hex>
+  /** Revokes a key on Tempo for good, signed by this wallet; Ren pays the fee. */
+  revokeOnChain: (keyId: Address) => Promise<Hex>
   /** Accept an allowance from its link: this phone makes the key, and the giver switches it on. */
   claim: (code: string, name: string | undefined) => Promise<KeyView>
   /** Allowances given to this wallet that this phone holds the key for, as the chain sees them now. */
@@ -352,6 +356,19 @@ export function useKeys({
       )
       if (receipt.status !== 'success')
         throw new Error('Tempo didn’t take the key. Nothing changed.')
+      return receipt.transactionHash as Hex
+    },
+    [unlock],
+  )
+
+  const revokeOnChain = useCallback(
+    async (keyId: Address) => {
+      const account = await unlock(0n)
+      const { receipt } = await Actions.accessKey.revokeSync(
+        walletClient(account) as never,
+        { accessKey: keyId, feePayer: true } as never,
+      )
+      if (receipt.status !== 'success') throw new Error('Tempo didn’t revoke the key. Try again.')
       return receipt.transactionHash as Hex
     },
     [unlock],
@@ -667,9 +684,13 @@ export function useKeys({
       newToken,
       payments,
       answer,
+      authorizeOnChain,
+      revokeOnChain,
     }),
     [
       answer,
+      authorizeOnChain,
+      revokeOnChain,
       approvals,
       claim,
       createAgent,

@@ -9,6 +9,7 @@ import {
   type DollarCard,
   finishCardTopUp,
   getDollarCard,
+  pullCardTopUp,
   startCardTopUp,
   topUpFee,
 } from '@/lib/partners'
@@ -25,6 +26,9 @@ const BLOCKS = 10
  * and approve it with Face ID. Ren prices it (the amount plus Ren's 0.5% fee) and names the transfer
  * that pays for it; the wallet sends that transfer on Tempo with Ren paying the network fee, tells
  * Ren which transaction it was, and the amount lands on the card.
+ *
+ * Once the card is linked to the wallet (ui/CardLink.tsx), it's one step: Ren draws the top-up with
+ * the card's own Tempo access key, which can pay only the card, and the wallet sends nothing.
  */
 export default function TopUpSheet() {
   const { profile, signMessage, sendToRen, balance } = useWallet()
@@ -35,6 +39,7 @@ export default function TopUpSheet() {
   // A top-up whose transfer already left the wallet but Ren hasn't confirmed: trying again tells
   // Ren about that same transfer, and never pays twice.
   const sent = useRef<{ id: string; txHash: Hex } | null>(null)
+  const linked = data?.funding?.linked === true && data.funding.working
 
   const cap = BigInt(data?.daily_topup ?? '100000000')
   const today = BigInt(data?.topups?.today ?? '0')
@@ -60,6 +65,12 @@ export default function TopUpSheet() {
     setBusy(true)
     setError(null)
     try {
+      if (linked && !sent.current) {
+        await pullCardTopUp(profile.address, signMessage, value)
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+        router.back()
+        return
+      }
       if (!sent.current) {
         const quote = await startCardTopUp(profile.address, signMessage, value)
         if (!quote.pay.to) throw new Error('Topping up isn’t switched on yet. Nothing moved.')
@@ -146,6 +157,13 @@ export default function TopUpSheet() {
           {formatUsd(fee)} · you pay {formatUsd(total)}
         </Txt>
       </View>
+      {linked ? (
+        <View style={[styles.from, { marginTop: 0 }]}>
+          <Txt weight="semi" size={12} color={colors.muted} style={{ flex: 1 }}>
+            Drawn with your card’s key. Nothing to send.
+          </Txt>
+        </View>
+      ) : null}
       <Keypad
         size={52}
         onKey={(key) => (waiting ? undefined : setTyped((t) => applyKey(t, key)))}
@@ -170,7 +188,7 @@ export default function TopUpSheet() {
                     ? 'Topping up…'
                     : `Top up ${formatUsd(value)}`
           }
-          icon="face"
+          icon={linked ? 'bolt' : 'face'}
           loading={busy}
           disabled={!waiting && (value <= 0n || tooMuch || short || !data?.topups)}
           onPress={() => void go()}
