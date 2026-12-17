@@ -385,6 +385,209 @@ a.sh-card:active {
   color: #fff;
 }
 
+/* ── Seats by link: people without a Ren address yet, invited with a link each ───────────────── */
+.sh-person[data-link="yes"] {
+  border-style: dashed;
+}
+
+.sh-person[data-link="yes"] > svg:last-child {
+  color: var(--muted);
+}
+
+.sh-link-mark {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--teal);
+  color: #fff;
+}
+
+/* A face still waiting for its link to be opened: a dashed ring around it. */
+.sh-face[data-link="yes"] > :first-child {
+  outline: 2px dashed var(--teal);
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+
+.sh-links,
+.sh-seat-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sh-link {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border: 2px solid var(--line);
+  border-radius: 1.375rem;
+  background: var(--surface);
+  animation: bk-settle var(--dur-base) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+
+.sh-link > span:nth-child(2) {
+  display: grid;
+  min-width: 0;
+}
+
+.sh-link code,
+.sh-seat-link code {
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sh-link-actions {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.sh-link-actions .mini,
+.sh-seat-link .mini,
+.sh-seats-head .mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+/* The maker's seats, inside a wallet's card while it waits. */
+.sh-seats {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1.5px dashed color-mix(in srgb, var(--ink) 16%, transparent);
+}
+
+.sh-seats-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sh-seats-head strong {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sh-seat-list {
+  margin: 0;
+}
+
+.sh-seat {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 1rem;
+  background: var(--sunken);
+}
+
+.sh-seat-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.sh-seat-row > span {
+  display: grid;
+  min-width: 0;
+}
+
+.sh-seat-row strong {
+  font-size: 0.9375rem;
+  font-weight: 800;
+}
+
+.sh-seat-row small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sh-seat[data-taken="no"] .sh-seat-row > :first-child {
+  opacity: 0.55;
+}
+
+.sh-seat .sh-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.sh-seat .sh-actions .sh-fine {
+  flex: 1 1 12rem;
+}
+
+.sh-seat .mini {
+  background: var(--surface);
+}
+
+.sh-seat .mini-ink {
+  background: var(--fill);
+}
+
+.sh-seat-link {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.35rem 0.35rem 0.75rem;
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+/* Everyone's in: the maker's last step. */
+.sh-check {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.25rem;
+  padding: 0.9rem;
+  border-radius: 1.125rem;
+  background: color-mix(in srgb, var(--teal) 14%, var(--surface));
+}
+
+.sh-check p {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+/* Joining by link. */
+.sh-join h1 {
+  overflow-wrap: anywhere;
+}
+
+.sh-join .sh-faces {
+  margin-top: 1rem;
+}
+
+.sh-join + .bk-label {
+  display: block;
+  margin-top: 1.5rem;
+}
+
+.sh-join-note {
+  margin: 1rem 0.2rem 0;
+  font-size: 0.875rem;
+}
+
 /* ── Motion (tokens in globals.css; bk-settle in backup.css) ─────────────────────────────────── */
 .sh-card,
 .sh-proposal,
@@ -495,6 +698,7 @@ a.sh-card:active,
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .sh-link,
   .sh-card,
   .sh-proposal,
   .sh-balance,

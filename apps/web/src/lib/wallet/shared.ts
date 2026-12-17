@@ -37,6 +37,16 @@ export interface SharedMember {
   name: string
   status: 'invited' | 'joined' | 'declined'
   signer: Address | null
+  /** Came in through a link, rather than invited by address. */
+  by_link: boolean
+}
+
+/** A place offered by link, named for who it's for. Never the link itself. */
+export interface SharedSeat {
+  id: string
+  name: string
+  taken: boolean
+  taken_by: Address | null
 }
 
 export interface SharedWallet {
@@ -48,7 +58,36 @@ export interface SharedWallet {
   created_by: Address
   created_at: string
   members: SharedMember[]
+  seats: SharedSeat[]
+  /** Everyone's in, some by link: the maker checks who took the links, then makes it. */
+  waiting_for_maker: boolean
 }
+
+/** A seat's link, for its maker to send: shown when it's made, and again only to the maker. */
+export interface SharedLink {
+  id: string
+  name: string
+  code: string
+}
+
+/** What a link shows whoever opens it, before they take its place. */
+export interface SharedInvitePreview {
+  seat: { name: string; taken: boolean }
+  shared: {
+    name: string
+    threshold: number
+    status: SharedWallet['status']
+    created_by: Address
+    people: number
+    members: { wallet: Address; name: string; status: SharedMember['status'] }[]
+    /** The other seats still waiting for their links to be opened, by name. */
+    waiting: string[]
+  }
+}
+
+/** The link someone opens to take a seat: on this site, where their passkey approves. */
+export const inviteUrl = (code: string) =>
+  `${typeof window === 'undefined' ? '' : window.location.origin}/wallet/shared/join/${code}`
 
 export interface SharedProposal {
   id: string
@@ -76,7 +115,9 @@ async function read<T>(response: Response): Promise<T> {
   if (!response.ok || !body) throw new Error(body?.error ?? 'Ren didn’t answer. Try again.')
   return body
 }
-const get = <T>(path: string) => fetch(path, { cache: 'no-store' }).then(read<T>)
+/** A read of the wallet's own, with its sign-in token (useKeys().token). */
+const get = <T>(path: string, token: string) =>
+  fetch(path, { cache: 'no-store', headers: { authorization: `Bearer ${token}` } }).then(read<T>)
 const post = <T>(path: string, body: unknown) =>
   fetch(path, {
     method: 'POST',
@@ -84,11 +125,11 @@ const post = <T>(path: string, body: unknown) =>
     body: JSON.stringify(body),
   }).then(read<T>)
 
-export const sharedOf = (wallet: Address) =>
-  get<{ wallets: SharedWallet[]; invites: SharedWallet[] }>(`/api/wallet/${wallet}/shared`)
+export const sharedOf = (wallet: Address, token: string) =>
+  get<{ wallets: SharedWallet[]; invites: SharedWallet[] }>(`/api/wallet/${wallet}/shared`, token)
 
-export const sharedDetail = (wallet: Address, account: Address) =>
-  get<SharedDetail>(`/api/wallet/${wallet}/shared/${account}`)
+export const sharedDetail = (wallet: Address, account: Address, token: string) =>
+  get<SharedDetail>(`/api/wallet/${wallet}/shared/${account}`, token)
 
 export async function makeShared(
   wallet: Address,
@@ -98,14 +139,60 @@ export async function makeShared(
     yourName: string
     threshold: number
     members: { wallet: Address; name: string }[]
+    /** People without a Ren address yet: each gets a link to join with. */
+    links: { name: string }[]
   },
 ) {
-  return post<SharedWallet>(`/api/wallet/${wallet}/shared`, {
+  return post<SharedWallet & { links: SharedLink[] }>(`/api/wallet/${wallet}/shared`, {
     name: input.name,
     your_name: input.yourName,
     threshold: input.threshold,
     members: input.members,
+    links: input.links,
     ...(await signed(wallet, sign, 'shared-create', input.name.trim())),
+  })
+}
+
+/** The maker's links nobody has taken yet, to send again. */
+export async function sharedLinks(wallet: Address, sign: Sign, id: string) {
+  return post<{ links: SharedLink[] }>(`/api/wallet/${wallet}/shared/${id}/links`, {
+    ...(await signed(wallet, sign, 'shared-links', id)),
+  }).then((r) => r.links)
+}
+
+/** The maker checked who took the links: the wallet is made. */
+export async function confirmShared(wallet: Address, sign: Sign, id: string) {
+  return post<SharedWallet>(`/api/wallet/${wallet}/shared/${id}/confirm`, {
+    ...(await signed(wallet, sign, 'shared-confirm', id)),
+  })
+}
+
+/** A new link for a seat: whoever took it leaves, and the old link stops working. */
+export async function reopenSeat(wallet: Address, sign: Sign, id: string, seat: string) {
+  return post<SharedWallet & { link: SharedLink }>(
+    `/api/wallet/${wallet}/shared/${id}/seats/${seat}/reopen`,
+    { ...(await signed(wallet, sign, 'shared-seat-reopen', seat)) },
+  )
+}
+
+/** One seat fewer: its link stops working, and whoever took it leaves. */
+export async function dropSeat(wallet: Address, sign: Sign, id: string, seat: string) {
+  return post<SharedWallet>(`/api/wallet/${wallet}/shared/${id}/seats/${seat}/drop`, {
+    ...(await signed(wallet, sign, 'shared-seat-drop', seat)),
+  })
+}
+
+/** What a link offers. Anyone with it can read this; nothing in it approves anything. */
+export const invitePreview = (code: string) =>
+  fetch(`/api/shared-invites/${encodeURIComponent(code)}`, { cache: 'no-store' }).then(
+    read<SharedInvitePreview>,
+  )
+
+/** Takes a link's seat, with this wallet's own key and name. */
+export async function claimInvite(wallet: Address, sign: Sign, code: string, name?: string) {
+  return post<SharedWallet>(`/api/wallet/${wallet}/shared/invites/${code}/claim`, {
+    ...(name ? { name } : {}),
+    ...(await signed(wallet, sign, 'shared-claim', code)),
   })
 }
 

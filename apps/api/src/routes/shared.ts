@@ -7,14 +7,21 @@ import { clientIp, limit } from '../limits.js'
 import {
   answerInvite,
   answerProposal,
+  claimInvite,
+  confirmShared,
   createShared,
+  dropSeat,
+  invitePreview,
+  linksFor,
   MAX_SHARED_MEMBERS,
   proposalSent,
   propose,
+  reopenSeat,
   sharedDetail,
   sharedFor,
 } from '../services/shared.js'
 import { walletSigner } from '../services/signers.js'
+import { requireWallet } from '../services/wallet-auth.js'
 
 /**
  * Shared wallets (services/shared.ts, Tempo T14).
@@ -22,6 +29,11 @@ import { walletSigner } from '../services/signers.js'
  *   GET  /wallets/:address/shared                              the ones it's in, and its invites
  *   POST /wallets/:address/shared                              make one (signed)
  *   POST /wallets/:address/shared/:id/join | /decline          answer an invite (signed)
+ *   POST /wallets/:address/shared/:id/links                    the maker's unsent links (signed)
+ *   POST /wallets/:address/shared/:id/confirm                  the maker makes it (signed)
+ *   POST /wallets/:address/shared/:id/seats/:seat/reopen | /drop  a new link, or one seat fewer (signed)
+ *   GET  /shared-invites/:code                                 what a link offers
+ *   POST /wallets/:address/shared-invites/:code/claim          take its seat (signed)
  *   GET  /wallets/:address/shared/:account                     one, with its payments
  *   POST /wallets/:address/shared/:account/proposals           propose a payment, approved (signed)
  *   POST /wallets/:address/proposals/:id/approve | /decline    answer one (signed)
@@ -74,10 +86,14 @@ const createBody = z.object({
   threshold: z.number().int().min(1).max(MAX_SHARED_MEMBERS),
   members: z
     .array(z.object({ wallet: z.string().refine((v) => isAddress(v)), name: z.string().max(40) }))
-    .min(1)
     .max(MAX_SHARED_MEMBERS - 1),
+  links: z
+    .array(z.object({ name: z.string().min(1).max(40) }))
+    .max(MAX_SHARED_MEMBERS - 1)
+    .default([]),
   ...signed,
 })
+const makerBody = z.object(signed)
 const answerBody = z.object({ name: z.string().max(40).optional(), ...signed })
 const proposeBody = z.object({
   request: z.record(z.string(), z.unknown()),
@@ -91,7 +107,10 @@ const sentBody = z.object({
 })
 
 export const sharedRoutes = new Hono()
-  .get('/wallets/:address/shared', async (c) => c.json(await sharedFor(walletOf(c))))
+  // Who shares a wallet with whom, and what they pay, is theirs: reading it takes the member's sign-in.
+  .get('/wallets/:address/shared', async (c) =>
+    c.json(await sharedFor(requireWallet(c, walletOf(c)))),
+  )
   .post('/wallets/:address/shared', async (c) => {
     const wallet = walletOf(c)
     limit(`shared-new:${wallet.toLowerCase()}`, 10, 3_600_000, 'That’s a lot of shared wallets.')
@@ -103,8 +122,40 @@ export const sharedRoutes = new Hono()
         creatorName: b.your_name,
         threshold: b.threshold,
         members: b.members.map((m) => ({ wallet: getAddress(m.wallet), name: m.name })),
+        links: b.links,
       }),
     )
+  })
+  .post('/wallets/:address/shared/:id/:what{links|confirm}', async (c) => {
+    const wallet = walletOf(c)
+    const id = c.req.param('id')
+    const what = c.req.param('what') as 'links' | 'confirm'
+    const b = await bodyOf(c, makerBody)
+    await signerFor(wallet, `shared-${what}`, b, id)
+    return c.json(what === 'links' ? await linksFor(id, wallet) : await confirmShared(id, wallet))
+  })
+  .post('/wallets/:address/shared/:id/seats/:seat/:what{reopen|drop}', async (c) => {
+    const wallet = walletOf(c)
+    const id = c.req.param('id')
+    const seat = c.req.param('seat')
+    const what = c.req.param('what') as 'reopen' | 'drop'
+    const b = await bodyOf(c, makerBody)
+    await signerFor(wallet, `shared-seat-${what}`, b, seat)
+    return c.json(
+      what === 'reopen' ? await reopenSeat(id, seat, wallet) : await dropSeat(id, seat, wallet),
+    )
+  })
+  .get('/shared-invites/:code', async (c) => {
+    limit(`shared-invite:${clientIp(c)}`, 120, 3_600_000, 'That’s a lot of invites. Try later.')
+    return c.json(await invitePreview(c.req.param('code')))
+  })
+  .post('/wallets/:address/shared-invites/:code/claim', async (c) => {
+    const wallet = walletOf(c)
+    const code = c.req.param('code')
+    limit(`shared-claim:${clientIp(c)}`, 30, 3_600_000, 'That’s a lot of invites. Try later.')
+    const b = await bodyOf(c, answerBody)
+    const signer = await signerFor(wallet, 'shared-claim', b, code)
+    return c.json(await claimInvite(code, wallet, signer, b.name))
   })
   .post('/wallets/:address/shared/:id/:decision{join|decline}', async (c) => {
     const wallet = walletOf(c)
@@ -115,7 +166,7 @@ export const sharedRoutes = new Hono()
     return c.json(await answerInvite(id, wallet, signer, decision, b.name))
   })
   .get('/wallets/:address/shared/:account', async (c) =>
-    c.json(await sharedDetail(walletOf(c, 'account'), walletOf(c))),
+    c.json(await sharedDetail(walletOf(c, 'account'), requireWallet(c, walletOf(c)))),
   )
   .post('/wallets/:address/shared/:account/proposals', async (c) => {
     const wallet = walletOf(c)

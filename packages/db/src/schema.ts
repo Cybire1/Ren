@@ -374,6 +374,32 @@ export const sharedMembers = pgTable(
 )
 
 /**
+ * A seat in a shared wallet offered by link, for someone whose Ren address the maker doesn't have.
+ * Whoever opens the link in their Ren wallet takes the seat once, joining with their own key; the
+ * maker then checks who joined before the wallet is made.
+ */
+export const sharedInvites = pgTable(
+  'shared_invites',
+  {
+    id: id(),
+    sharedId: uuid('shared_id').notNull(),
+    network: network('network').notNull(),
+    /** Who the maker meant it for, as they wrote it. */
+    name: text('name').notNull(),
+    /** The link's secret part. */
+    code: text('code').notNull(),
+    /** Lowercase. The wallet that took the seat. */
+    claimedBy: address('claimed_by'),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('shared_invites_code_idx').on(t.code),
+    index('shared_invites_shared_idx').on(t.sharedId),
+  ],
+)
+
+/**
  * A payment someone proposed from a shared wallet: the exact Tempo transaction, prepared once, that
  * each approver signs on their own device. It goes once enough of them have.
  */
@@ -597,7 +623,7 @@ export const payments = pgTable(
     credentialId: uuid('credential_id').references(() => credentials.id),
     amount: amount('amount').notNull(),
     tokenAddress: address('token_address').notNull(),
-    /** paid | held | failed */
+    /** paid | held | failed | duplicate (a later transfer for a charge already paid, to refund) */
     status: text('status').notNull(),
     gasUsed: bigint('gas_used', { mode: 'bigint' }),
     /** What Kova paid in fees for sponsoring, in base units. */

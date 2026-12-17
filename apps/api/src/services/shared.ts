@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { schema, uuidv7 } from '@kova/db'
 import { TRANSFER_SELECTOR, TRANSFER_WITH_MEMO_SELECTOR } from '@kova/tempo'
-import { and, desc, eq, inArray } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
 import {
   type Address,
   decodeEventLog,
@@ -15,7 +15,7 @@ import {
 import { Abis, AccountConfig } from 'viem/tempo'
 import { onTempo, publicClient, settlementToken } from '../chain.js'
 import { config } from '../config.js'
-import { db } from '../db.js'
+import { db, isUniqueViolation } from '../db.js'
 import { KovaError } from '../errors.js'
 
 /**
@@ -23,8 +23,11 @@ import { KovaError } from '../errors.js'
  * threshold, such as any two of three. Tempo itself refuses a payment without enough approvals.
  *
  * 1. Someone makes one: a name, a threshold, the people in it. They're in it with their own key.
- * 2. Each person invited joins with their own Ren key (or declines). Once everyone has, its address
- *    is known (Tempo derives it from the keys, threshold and salt) and it can receive at once.
+ * 2. Each person invited joins with their own Ren key (or declines). Someone whose address the
+ *    maker doesn't have gets a link instead: a seat that whoever opens it in their Ren wallet takes
+ *    once, with their own key. Once everyone has joined (and, with links, once the maker has
+ *    checked who took the seats), its address is known (Tempo derives it from the keys, threshold
+ *    and salt) and it can receive at once.
  * 3. Paying from it: one person proposes a payment, prepared once as the exact Tempo transaction
  *    and approved on their own device; the others see it and approve or decline on theirs. When
  *    approvals reach the threshold, it goes, and Tempo checks every approval.
@@ -44,6 +47,25 @@ type SharedRow = typeof schema.sharedWallets.$inferSelect
 type MemberRow = typeof schema.sharedMembers.$inferSelect
 type ProposalRow = typeof schema.sharedProposals.$inferSelect
 type ApprovalRow = typeof schema.sharedApprovals.$inferSelect
+type InviteRow = typeof schema.sharedInvites.$inferSelect
+
+async function invitesOf(sharedId: string) {
+  return db
+    .select()
+    .from(schema.sharedInvites)
+    .where(eq(schema.sharedInvites.sharedId, sharedId))
+    .orderBy(schema.sharedInvites.createdAt)
+}
+
+/** Every seat taken and everyone joined, but someone came by link: the maker checks, then makes it. */
+function waitingForMaker(row: SharedRow, members: MemberRow[], invites: InviteRow[]) {
+  return (
+    row.status === 'inviting' &&
+    invites.length > 0 &&
+    invites.every((i) => i.claimedBy) &&
+    members.every((m) => m.status === 'joined')
+  )
+}
 
 function requireTempo() {
   if (!onTempo) throw new KovaError('conflict', 'Shared wallets need Tempo.')
@@ -57,7 +79,8 @@ async function membersOf(sharedId: string) {
     .orderBy(schema.sharedMembers.createdAt)
 }
 
-function serializeShared(row: SharedRow, members: MemberRow[]) {
+function serializeShared(row: SharedRow, members: MemberRow[], invites: InviteRow[] = []) {
+  const byLink = new Set(invites.map((i) => i.claimedBy).filter(Boolean))
   return {
     object: 'shared_wallet' as const,
     id: row.id,
@@ -72,14 +95,25 @@ function serializeShared(row: SharedRow, members: MemberRow[]) {
       name: m.name,
       status: m.status as 'invited' | 'joined' | 'declined',
       signer: m.signer ? getAddress(m.signer) : null,
+      by_link: byLink.has(m.member),
     })),
+    /** Seats offered by link: who each was for, and whether it's taken. Never the link itself. */
+    seats: invites.map((i) => ({
+      id: i.id,
+      name: i.name,
+      taken: Boolean(i.claimedBy),
+      /** Who took it, for the maker to check before the wallet is made. */
+      taken_by: i.claimedBy ? getAddress(i.claimedBy) : null,
+    })),
+    /** Everyone's in, some by link: the maker checks who joined, then makes it. */
+    waiting_for_maker: waitingForMaker(row, members, invites),
   }
 }
 
 export async function sharedById(id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null
   const row = await db.query.sharedWallets.findFirst({ where: eq(schema.sharedWallets.id, id) })
-  return row ? serializeShared(row, await membersOf(row.id)) : null
+  return row ? serializeShared(row, await membersOf(row.id), await invitesOf(row.id)) : null
 }
 
 /** A shared wallet by its address on Tempo. */
@@ -106,19 +140,25 @@ export async function createShared(
     creatorName: string
     threshold: number
     members: { wallet: Address; name: string }[]
+    /** People invited by link, by the name the maker gives them. */
+    links?: { name: string }[]
   },
 ) {
   requireTempo()
   const name = input.name.trim().slice(0, 40)
   if (!name) throw new KovaError('invalid_request', 'Give the shared wallet a name.')
   const others = input.members.filter((m) => isAddress(m.wallet))
+  const links = (input.links ?? []).map((l) => ({ name: l.name.trim().slice(0, 40) }))
+  if (links.some((l) => !l.name))
+    throw new KovaError('invalid_request', 'Name each person you invite by link.')
   const wallets = new Set(others.map((m) => lower(m.wallet)))
   if (wallets.has(lower(creator)))
     throw new KovaError('invalid_request', 'You’re in it already. Add the others.')
   if (wallets.size !== others.length)
     throw new KovaError('invalid_request', 'Each person can be in it once.')
-  if (others.length < 1) throw new KovaError('invalid_request', 'Add at least one other person.')
-  const total = others.length + 1
+  if (others.length + links.length < 1)
+    throw new KovaError('invalid_request', 'Add at least one other person.')
+  const total = others.length + links.length + 1
   if (total > MAX_SHARED_MEMBERS)
     throw new KovaError(
       'invalid_request',
@@ -128,7 +168,15 @@ export async function createShared(
     throw new KovaError('invalid_request', `Pick how many approve: 1 to ${total}.`)
 
   const id = uuidv7()
+  const seats = links.map((l) => ({
+    id: uuidv7(),
+    sharedId: id,
+    network: net,
+    name: l.name,
+    code: randomBytes(18).toString('base64url'),
+  }))
   await db.transaction(async (tx) => {
+    if (seats.length) await tx.insert(schema.sharedInvites).values(seats)
     await tx.insert(schema.sharedWallets).values({
       id,
       network: net,
@@ -157,6 +205,213 @@ export async function createShared(
       })),
     ])
   })
+  const made = (await sharedById(id)) as NonNullable<Awaited<ReturnType<typeof sharedById>>>
+  // The links themselves, for the maker to send: shown here, and again only to the maker.
+  return { ...made, links: seats.map((s) => ({ id: s.id, name: s.name, code: s.code })) }
+}
+
+/** The links of the seats nobody has taken yet, for the maker to send again. */
+export async function linksFor(id: string, wallet: Address) {
+  requireTempo()
+  const row = await db.query.sharedWallets.findFirst({ where: eq(schema.sharedWallets.id, id) })
+  if (!row || row.network !== net) throw new KovaError('not_found', 'No such shared wallet.')
+  if (row.createdBy !== lower(wallet))
+    throw new KovaError('forbidden', 'Only the person who made it can send its links.')
+  const invites = await invitesOf(id)
+  return {
+    object: 'list' as const,
+    links: invites
+      .filter((i) => !i.claimedBy)
+      .map((i) => ({ id: i.id, name: i.name, code: i.code })),
+  }
+}
+
+/** Whether someone else in this shared wallet already joined with this key. */
+function keyTaken(members: MemberRow[], signer: Address, except?: Address) {
+  return members.some(
+    (m) =>
+      m.signer === lower(signer) &&
+      m.status === 'joined' &&
+      (!except || m.member !== lower(except)),
+  )
+}
+
+const KEY_TAKEN =
+  'Someone in this shared wallet already approves with this key. Join from your own Ren wallet.'
+
+/** What a link offers, before anyone takes it: the wallet, who's in it, and the seat. */
+/**
+ * What a link shows whoever opens it: the wallet's name, its threshold and the people in it, by
+ * name. Not the keys they approve with, nor who took the other seats.
+ */
+export async function invitePreview(code: string) {
+  const { seat, shared } = await inviteByCode(code)
+  return {
+    object: 'shared_invite' as const,
+    seat: { name: seat.name, taken: seat.taken },
+    shared: {
+      name: shared.name,
+      threshold: shared.threshold,
+      status: shared.status,
+      created_by: shared.created_by,
+      people: shared.members.length + shared.seats.filter((x) => !x.taken).length,
+      members: shared.members.map((m) => ({ wallet: m.wallet, name: m.name, status: m.status })),
+      /** The other seats still waiting for their links to be opened, by name. */
+      waiting: shared.seats.filter((x) => !x.taken && x.id !== seat.id).map((x) => x.name),
+    },
+  }
+}
+
+export async function inviteByCode(code: string) {
+  requireTempo()
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(code)) throw new KovaError('not_found', 'No such invite.')
+  const invite = await db.query.sharedInvites.findFirst({
+    where: and(eq(schema.sharedInvites.code, code), eq(schema.sharedInvites.network, net)),
+  })
+  if (!invite) throw new KovaError('not_found', 'No such invite.')
+  const shared = await sharedById(invite.sharedId)
+  if (!shared) throw new KovaError('not_found', 'No such invite.')
+  return {
+    object: 'shared_invite' as const,
+    seat: { id: invite.id, name: invite.name, taken: Boolean(invite.claimedBy) },
+    taken_by: invite.claimedBy ? getAddress(invite.claimedBy) : null,
+    shared,
+  }
+}
+
+/**
+ * Takes a seat offered by link, once: this wallet joins with this key, under its own name or the
+ * one the maker wrote. The maker then checks who joined before the wallet is made.
+ */
+export async function claimInvite(code: string, wallet: Address, signer: Address, name?: string) {
+  requireTempo()
+  const { seat, shared } = await inviteByCode(code)
+  if (shared.status !== 'inviting')
+    throw new KovaError('conflict', 'This shared wallet is made already.')
+  if (seat.taken) throw new KovaError('conflict', 'Someone took this seat already.')
+  if (shared.members.some((m) => lower(m.wallet) === lower(wallet)))
+    throw new KovaError('conflict', 'You’re in this shared wallet already.')
+  if (keyTaken(await membersOf(shared.id), signer)) throw new KovaError('conflict', KEY_TAKEN)
+  try {
+    await db.transaction(async (tx) => {
+      const [taken] = await tx
+        .update(schema.sharedInvites)
+        .set({ claimedBy: lower(wallet), claimedAt: new Date() })
+        .where(and(eq(schema.sharedInvites.id, seat.id), isNull(schema.sharedInvites.claimedBy)))
+        .returning()
+      if (!taken) throw new KovaError('conflict', 'Someone took this seat already.')
+      await tx.insert(schema.sharedMembers).values({
+        id: uuidv7(),
+        sharedId: shared.id,
+        network: net,
+        member: lower(wallet),
+        name: name?.trim().slice(0, 40) || seat.name,
+        signer: lower(signer),
+        status: 'joined',
+      })
+    })
+  } catch (error) {
+    // The same wallet taking two seats at once: the second finds itself a member already.
+    if (isUniqueViolation(error))
+      throw new KovaError('conflict', 'You’re in this shared wallet already.')
+    throw error
+  }
+  return (await sharedById(shared.id)) as NonNullable<Awaited<ReturnType<typeof sharedById>>>
+}
+
+/** The maker's own shared wallet, still waiting for people: the only one whose seats change. */
+async function makersInviting(id: string, wallet: Address) {
+  const row = await db.query.sharedWallets.findFirst({ where: eq(schema.sharedWallets.id, id) })
+  if (!row || row.network !== net) throw new KovaError('not_found', 'No such shared wallet.')
+  if (row.createdBy !== lower(wallet))
+    throw new KovaError('forbidden', 'Only the person who made it can change its seats.')
+  if (row.status !== 'inviting')
+    throw new KovaError('conflict', 'This shared wallet is made already.')
+  return row
+}
+
+async function seatOf(id: string, seatId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(seatId)) throw new KovaError('not_found', 'No such seat.')
+  const seat = await db.query.sharedInvites.findFirst({
+    where: and(eq(schema.sharedInvites.id, seatId), eq(schema.sharedInvites.sharedId, id)),
+  })
+  if (!seat) throw new KovaError('not_found', 'No such seat.')
+  return seat
+}
+
+/**
+ * The maker gives a seat a new link: whoever took it leaves the wallet, and the old link stops
+ * working. For a link that went to the wrong person, or a seat someone took who shouldn't have.
+ */
+export async function reopenSeat(id: string, seatId: string, wallet: Address) {
+  requireTempo()
+  await makersInviting(id, wallet)
+  const seat = await seatOf(id, seatId)
+  const code = randomBytes(18).toString('base64url')
+  await db.transaction(async (tx) => {
+    if (seat.claimedBy)
+      await tx
+        .delete(schema.sharedMembers)
+        .where(
+          and(
+            eq(schema.sharedMembers.sharedId, id),
+            eq(schema.sharedMembers.member, seat.claimedBy),
+          ),
+        )
+    await tx
+      .update(schema.sharedInvites)
+      .set({ code, claimedBy: null, claimedAt: null })
+      .where(eq(schema.sharedInvites.id, seat.id))
+  })
+  const shared = (await sharedById(id)) as NonNullable<Awaited<ReturnType<typeof sharedById>>>
+  return { ...shared, link: { id: seat.id, name: seat.name, code } }
+}
+
+/**
+ * The maker takes a seat away: its link stops working, and whoever took it leaves. The wallet then
+ * has one person fewer, so it still needs enough people for its threshold.
+ */
+export async function dropSeat(id: string, seatId: string, wallet: Address) {
+  requireTempo()
+  const row = await makersInviting(id, wallet)
+  const seat = await seatOf(id, seatId)
+  const [members, invites] = await Promise.all([membersOf(id), invitesOf(id)])
+  const unclaimed = invites.filter((i) => !i.claimedBy).length
+  const after = members.length + unclaimed - 1
+  if (after < 2) throw new KovaError('conflict', 'A shared wallet needs someone else in it.')
+  if (after < row.threshold)
+    throw new KovaError(
+      'conflict',
+      `It needs ${row.threshold} approvals, so it can’t have fewer than ${row.threshold} people.`,
+    )
+  await db.transaction(async (tx) => {
+    if (seat.claimedBy)
+      await tx
+        .delete(schema.sharedMembers)
+        .where(
+          and(
+            eq(schema.sharedMembers.sharedId, id),
+            eq(schema.sharedMembers.member, seat.claimedBy),
+          ),
+        )
+    await tx.delete(schema.sharedInvites).where(eq(schema.sharedInvites.id, seat.id))
+  })
+  // With no seats by link left and everyone in, the wallet is made; seats still taken by link wait
+  // for the maker to check who took them.
+  await finishIfEveryoneJoined(id)
+  return (await sharedById(id)) as NonNullable<Awaited<ReturnType<typeof sharedById>>>
+}
+
+/** The maker has checked who took the seats: the wallet is made. */
+export async function confirmShared(id: string, wallet: Address) {
+  requireTempo()
+  const row = await db.query.sharedWallets.findFirst({ where: eq(schema.sharedWallets.id, id) })
+  if (!row || row.network !== net) throw new KovaError('not_found', 'No such shared wallet.')
+  if (row.createdBy !== lower(wallet))
+    throw new KovaError('forbidden', 'Only the person who made it can make it.')
+  if (!waitingForMaker(row, await membersOf(id), await invitesOf(id)))
+    throw new KovaError('conflict', 'Not everyone has joined yet.')
+  await finishIfEveryoneJoined(id, true)
   return (await sharedById(id)) as NonNullable<Awaited<ReturnType<typeof sharedById>>>
 }
 
@@ -176,7 +431,10 @@ export async function answerInvite(
   if (!row || row.network !== net) throw new KovaError('not_found', 'No such shared wallet.')
   if (row.status !== 'inviting')
     throw new KovaError('conflict', 'This shared wallet is made already.')
-  const before = (await membersOf(id)).find((m) => m.member === lower(wallet))
+  const members = await membersOf(id)
+  const before = members.find((m) => m.member === lower(wallet))
+  if (decision === 'join' && keyTaken(members, signer, wallet))
+    throw new KovaError('conflict', KEY_TAKEN)
   const ownName = name?.trim().slice(0, 40)
   const [updated] = await db
     .update(schema.sharedMembers)
@@ -204,11 +462,16 @@ export async function answerInvite(
   return (await sharedById(id)) as NonNullable<Awaited<ReturnType<typeof sharedById>>>
 }
 
-/** Everyone's in: the configuration, and the address Tempo derives from it. */
-async function finishIfEveryoneJoined(id: string) {
+/**
+ * Everyone's in: the configuration, and the address Tempo derives from it. With seats offered by
+ * link, only once they're all taken and the maker has checked who took them (`confirmed`).
+ */
+async function finishIfEveryoneJoined(id: string, confirmed = false) {
   const row = await db.query.sharedWallets.findFirst({ where: eq(schema.sharedWallets.id, id) })
   const members = await membersOf(id)
   if (!row || row.status !== 'inviting' || members.some((m) => m.status !== 'joined')) return
+  const invites = await invitesOf(id)
+  if (invites.length && (!confirmed || invites.some((i) => !i.claimedBy))) return
   const signers = members.map((m) => m.signer as string)
   if (new Set(signers).size !== signers.length)
     throw new KovaError('conflict', 'Two people joined with the same key.')
@@ -264,17 +527,25 @@ export async function sharedFor(wallet: Address) {
     .from(schema.sharedWallets)
     .where(inArray(schema.sharedWallets.id, ids))
     .orderBy(desc(schema.sharedWallets.createdAt))
-  const all = await db
-    .select()
-    .from(schema.sharedMembers)
-    .where(inArray(schema.sharedMembers.sharedId, ids))
-    .orderBy(schema.sharedMembers.createdAt)
+  const [all, seats] = await Promise.all([
+    db
+      .select()
+      .from(schema.sharedMembers)
+      .where(inArray(schema.sharedMembers.sharedId, ids))
+      .orderBy(schema.sharedMembers.createdAt),
+    db
+      .select()
+      .from(schema.sharedInvites)
+      .where(inArray(schema.sharedInvites.sharedId, ids))
+      .orderBy(schema.sharedInvites.createdAt),
+  ])
   const shown = rows
     .filter((r) => r.status !== 'declined')
     .map((r) =>
       serializeShared(
         r,
         all.filter((m) => m.sharedId === r.id),
+        seats.filter((i) => i.sharedId === r.id),
       ),
     )
   const invited = new Set(mine.filter((m) => m.status === 'invited').map((m) => m.sharedId))
@@ -499,7 +770,7 @@ export async function sharedDetail(account: Address, wallet: Address) {
         )
     : []
   return {
-    ...serializeShared(row, members),
+    ...serializeShared(row, members, await invitesOf(row.id)),
     proposals: proposals.map((p) =>
       serializeProposal(
         p,

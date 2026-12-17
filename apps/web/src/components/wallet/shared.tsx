@@ -4,22 +4,32 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type Address, getAddress, isAddress, isAddressEqual } from 'viem'
-import { Icon } from '@/components/brand'
+import { Art, Icon } from '@/components/brand'
 import { getWalletAccount, type WalletAccountView } from '@/lib/wallet/account'
 import { balanceOf } from '@/lib/wallet/chain'
 import { formatUsd, toBase } from '@/lib/wallet/money'
 import {
   answerInvite,
   answerShared,
+  claimInvite,
+  confirmShared,
+  dropSeat,
+  invitePreview,
+  inviteUrl,
   makeShared,
   proposeShared,
+  reopenSeat,
   type SharedDetail,
+  type SharedInvitePreview,
+  type SharedLink,
   type SharedProposal,
   type SharedWallet,
   sendShared,
   sharedDetail,
+  sharedLinks,
   sharedOf,
 } from '@/lib/wallet/shared'
+import { changeProblem } from '@/lib/wallet/signed'
 import '@/styles/backup.css'
 import '@/styles/shared.css'
 import { ScreenHead } from './activity'
@@ -27,12 +37,7 @@ import { short, useWallet } from './provider'
 import { Avatar, CopyButton } from './ui'
 
 /** What went wrong, in words; a cancelled passkey says so. */
-function problemOf(e: unknown) {
-  const message = e instanceof Error ? e.message : ''
-  return /NotAllowed|cancel/i.test(message)
-    ? 'The passkey was cancelled. Nothing changed.'
-    : message || 'That didn’t work. Nothing changed.'
-}
+const problemOf = (e: unknown) => changeProblem(e)
 
 const firstName = (name: string) => name.split(' ')[0] || name
 
@@ -58,20 +63,33 @@ function useFlash(value: bigint | null) {
  * of three. Invitations to join, the ones you're in, and a way to make one.
  */
 export function SharedListScreen() {
-  const { profile, signMessage } = useWallet()
+  const { profile, signMessage, keys } = useWallet()
   const [data, setData] = useState<{ wallets: SharedWallet[]; invites: SharedWallet[] } | null>(
     null,
   )
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // The list didn't load: kept apart from an empty one, so nobody is told they have none.
+  const [unloaded, setUnloaded] = useState(false)
 
-  const load = useCallback(async () => {
-    if (!profile) return
-    setData(await sharedOf(profile.address).catch(() => ({ wallets: [], invites: [] })))
-  }, [profile])
+  // The first read may ask for the passkey; the refreshes after it never do.
+  const load = useCallback(
+    async (ask = true) => {
+      if (!profile) return
+      try {
+        const token = ask ? await keys.token() : keys.tokenIfOpen()
+        if (!token) return
+        setData(await sharedOf(profile.address, token))
+        setUnloaded(false)
+      } catch {
+        setUnloaded(true)
+      }
+    },
+    [profile, keys.token, keys.tokenIfOpen],
+  )
   useEffect(() => {
     void load()
-    const timer = setInterval(() => void load(), 6000)
+    const timer = setInterval(() => void load(false), 6000)
     return () => clearInterval(timer)
   }, [load])
 
@@ -123,7 +141,7 @@ export function SharedListScreen() {
                     <strong>{w.name}</strong>
                     <small>
                       {from ? firstName(from.name) : 'Someone'} invited you · any {w.threshold} of{' '}
-                      {w.members.length} approve
+                      {peopleIn(w)} approve
                     </small>
                   </span>
                 </div>
@@ -155,12 +173,18 @@ export function SharedListScreen() {
       {error ? <p className="form-error">{error}</p> : null}
 
       <h2 className="bk-label">Yours</h2>
-      {data === null ? (
+      {data === null && unloaded ? (
+        <p className="form-error">
+          Your shared wallets didn’t load. Ren keeps trying; nothing changed.
+        </p>
+      ) : data === null ? (
         <div className="w-loading" aria-busy="true" />
       ) : data.wallets.length === 0 ? (
         <p className="sh-empty">None yet. Make one, and invite the people you share with.</p>
       ) : (
-        data.wallets.map((w, i) => <SharedCard key={w.id} wallet={w} index={i} />)
+        data.wallets.map((w, i) => (
+          <SharedCard key={w.id} wallet={w} index={i} me={profile.address} onChange={load} />
+        ))
       )}
 
       <Link href="/wallet/shared/new" className="pill pill-block bk-go" data-tone="coral">
@@ -173,6 +197,7 @@ export function SharedListScreen() {
   )
 }
 
+/** Everyone in it, and the seats still waiting for someone to open their link. */
 function Faces({ wallet }: { wallet: SharedWallet }) {
   return (
     <div className="sh-faces">
@@ -182,12 +207,47 @@ function Faces({ wallet }: { wallet: SharedWallet }) {
           <small>{firstName(m.name)}</small>
         </span>
       ))}
+      {(wallet.seats ?? [])
+        .filter((x) => !x.taken)
+        .map((x) => (
+          <span key={x.id} className="sh-face" data-status="invited" data-link="yes">
+            <Avatar name={x.name} id={x.id} size={34} />
+            <small>{firstName(x.name)}</small>
+          </span>
+        ))}
     </div>
   )
 }
 
-function SharedCard({ wallet, index }: { wallet: SharedWallet; index: number }) {
-  const waiting = wallet.members.filter((m) => m.status === 'invited')
+/** Everyone it will have: the people in it, and the seats nobody has taken yet. */
+const peopleIn = (w: SharedWallet) =>
+  w.members.length + (w.seats ?? []).filter((x) => !x.taken).length
+
+function SharedCard({
+  wallet,
+  index,
+  me,
+  onChange,
+}: {
+  wallet: SharedWallet
+  index: number
+  me: Address
+  onChange: () => Promise<void>
+}) {
+  const mine = isAddressEqual(wallet.created_by, me)
+  const maker = wallet.members.find((m) => isAddressEqual(m.wallet, wallet.created_by))
+  const waitingFor = [
+    ...wallet.members.filter((m) => m.status === 'invited').map((m) => firstName(m.name)),
+    ...(wallet.seats ?? []).filter((x) => !x.taken).map((x) => firstName(x.name)),
+  ]
+  const status =
+    wallet.status !== 'inviting'
+      ? ''
+      : wallet.waiting_for_maker
+        ? mine
+          ? ' · everyone’s in'
+          : ` · waiting for ${maker ? firstName(maker.name) : 'its maker'} to check`
+        : ` · waiting for ${waitingFor.join(', ')}`
   const stagger = { '--i': index } as React.CSSProperties
   const body = (
     <>
@@ -198,10 +258,7 @@ function SharedCard({ wallet, index }: { wallet: SharedWallet; index: number }) 
         <span>
           <strong>{wallet.name}</strong>
           <small>
-            Any {wallet.threshold} of {wallet.members.length} approve
-            {wallet.status === 'inviting'
-              ? ` · waiting for ${waiting.map((m) => firstName(m.name)).join(', ')}`
-              : ''}
+            Any {wallet.threshold} of {peopleIn(wallet)} approve{status}
           </small>
         </span>
         {wallet.status === 'ready' ? <Icon name="chevron" size={18} /> : null}
@@ -216,7 +273,339 @@ function SharedCard({ wallet, index }: { wallet: SharedWallet; index: number }) 
   ) : (
     <article className="sh-card" data-state="inviting" style={stagger}>
       {body}
+      {mine && wallet.status === 'inviting' && wallet.seats?.length ? (
+        <Seats wallet={wallet} onChange={onChange} />
+      ) : null}
     </article>
+  )
+}
+
+/**
+ * The maker's seats by link, while the wallet waits: the links to send again, who took each one,
+ * a new link for one that went to the wrong person, and the check that makes the wallet.
+ */
+function Seats({ wallet, onChange }: { wallet: SharedWallet; onChange: () => Promise<void> }) {
+  const { profile, signMessage } = useWallet()
+  // Seat id to its link's code, once the maker asked to see them (a signature, so not on load).
+  const [codes, setCodes] = useState<Record<string, string> | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  if (!profile) return null
+
+  const run = async (what: string, act: () => Promise<void>) => {
+    setBusy(what)
+    setError(null)
+    try {
+      await act()
+      await onChange()
+    } catch (e) {
+      setError(problemOf(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+  const showLinks = () =>
+    run('links', async () => {
+      const links = await sharedLinks(profile.address, signMessage, wallet.id)
+      setCodes(Object.fromEntries(links.map((l) => [l.id, l.code])))
+    })
+  const reopen = (seat: string) =>
+    run(`reopen:${seat}`, async () => {
+      const r = await reopenSeat(profile.address, signMessage, wallet.id, seat)
+      setCodes((now) => ({ ...(now ?? {}), [seat]: r.link.code }))
+    })
+  const drop = (seat: string) =>
+    run(`drop:${seat}`, async () => {
+      await dropSeat(profile.address, signMessage, wallet.id, seat)
+      setRemoving(null)
+    })
+  const confirm = () =>
+    run('confirm', async () => {
+      await confirmShared(profile.address, signMessage, wallet.id)
+    })
+  const open = wallet.seats.filter((x) => !x.taken)
+  const tookIt = (by: Address | null) =>
+    by ? wallet.members.find((m) => isAddressEqual(m.wallet, by)) : undefined
+
+  return (
+    <div className="sh-seats">
+      <div className="sh-seats-head">
+        <strong>By link</strong>
+        {open.length && !codes ? (
+          <button
+            type="button"
+            className="mini"
+            disabled={busy !== null}
+            onClick={() => void showLinks()}
+          >
+            <Icon name="share" size={14} /> {busy === 'links' ? 'One moment…' : 'Show links'}
+          </button>
+        ) : null}
+      </div>
+      <ul className="sh-seat-list">
+        {wallet.seats.map((seat) => {
+          const who = tookIt(seat.taken_by)
+          const code = codes?.[seat.id]
+          return (
+            <li key={seat.id} className="sh-seat" data-taken={seat.taken ? 'yes' : 'no'}>
+              <div className="sh-seat-row">
+                <Avatar name={who?.name ?? seat.name} id={seat.taken_by ?? seat.id} size={32} />
+                <span>
+                  <strong>{who ? who.name : seat.name}</strong>
+                  <small>
+                    {seat.taken && seat.taken_by
+                      ? `Took ${firstName(seat.name)}’s link · ${short(seat.taken_by)}`
+                      : 'Their link isn’t opened yet'}
+                  </small>
+                </span>
+              </div>
+              {code && !seat.taken ? (
+                <div className="sh-seat-link">
+                  <code title={inviteUrl(code)}>{inviteUrl(code).replace(/^https?:\/\//, '')}</code>
+                  <CopyButton text={inviteUrl(code)} className="mini" />
+                </div>
+              ) : null}
+              {removing === seat.id ? (
+                <div className="sh-actions">
+                  <span className="sh-fine">
+                    {seat.taken ? `${firstName(who?.name ?? seat.name)} leaves, and the` : 'The'}{' '}
+                    wallet has one person fewer.
+                  </span>
+                  <button
+                    type="button"
+                    className="mini"
+                    disabled={busy !== null}
+                    onClick={() => setRemoving(null)}
+                  >
+                    Keep
+                  </button>
+                  <button
+                    type="button"
+                    className="mini mini-ink"
+                    disabled={busy !== null}
+                    onClick={() => void drop(seat.id)}
+                  >
+                    {busy === `drop:${seat.id}` ? 'Removing…' : 'Remove'}
+                  </button>
+                </div>
+              ) : (
+                <div className="sh-actions">
+                  <button
+                    type="button"
+                    className="mini"
+                    disabled={busy !== null}
+                    onClick={() => setRemoving(seat.id)}
+                  >
+                    Remove
+                  </button>
+                  {seat.taken ? (
+                    <button
+                      type="button"
+                      className="mini"
+                      disabled={busy !== null}
+                      onClick={() => void reopen(seat.id)}
+                    >
+                      {busy === `reopen:${seat.id}` ? 'One moment…' : 'Not them? New link'}
+                    </button>
+                  ) : null}
+                </div>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+      {wallet.waiting_for_maker ? (
+        <div className="sh-check">
+          <p>
+            Everyone’s in. Check that each link reached the right person, then make it: its address
+            works from then on.
+          </p>
+          <button
+            type="button"
+            className="pill pill-block"
+            data-tone="coral"
+            disabled={busy !== null}
+            onClick={() => void confirm()}
+          >
+            <span className="pill-label">{busy === 'confirm' ? 'Making it…' : 'Make it'}</span>
+            <span className="pill-cap">
+              <Icon name="check" size={18} />
+            </span>
+          </button>
+        </div>
+      ) : null}
+      {error ? <p className="form-error">{error}</p> : null}
+    </div>
+  )
+}
+
+// ── Joining by link ─────────────────────────────────────────────────────────────────────────
+
+/**
+ * Someone opened a seat's link: what the wallet is and who's in it, then joining with this wallet's
+ * own key. A visitor without a wallet makes one first (the shell's Welcome), then lands back here.
+ */
+export function JoinSharedScreen({ code }: { code: string }) {
+  const { profile, signMessage } = useWallet()
+  const [invite, setInvite] = useState<SharedInvitePreview | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [joined, setJoined] = useState(false)
+
+  useEffect(() => {
+    void invitePreview(code)
+      .then(setInvite)
+      .catch((e: unknown) => setProblem(e instanceof Error ? e.message : 'This link didn’t open.'))
+  }, [code])
+  useEffect(() => {
+    if (profile?.name && !profile.name.startsWith('0x')) setName((now) => now || profile.name)
+  }, [profile?.name])
+
+  if (!profile) return null
+
+  const join = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await claimInvite(profile.address, signMessage, code, name.trim() || undefined)
+      setJoined(true)
+    } catch (e) {
+      setError(problemOf(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!invite)
+    return (
+      <div className="w-screen sh">
+        <ScreenHead title="Shared wallet" />
+        {problem ? (
+          <div className="w-empty w-empty-art">
+            <Art name="reni-oops" size={130} className="w-bob" />
+            <strong>This link didn’t open</strong>
+            <span>{problem} Ask whoever sent it for a new one.</span>
+          </div>
+        ) : (
+          <div className="w-loading" aria-busy="true" />
+        )}
+      </div>
+    )
+
+  const { shared, seat } = invite
+  const maker = shared.members.find((m) => isAddressEqual(m.wallet, shared.created_by))
+  const makerName = maker ? firstName(maker.name) : 'Someone'
+  const own = shared.members.some((m) => isAddressEqual(m.wallet, profile.address))
+  const closed = shared.status !== 'inviting'
+  const gone = !joined && (seat.taken || closed || own)
+
+  return (
+    <div className="w-screen sh">
+      <ScreenHead title="Shared wallet" />
+      <section className="bk-hero sh-join" data-state={joined ? 'on' : 'off'}>
+        <span className="bk-badge">
+          <Icon name="user" size={14} /> {makerName} invited {firstName(seat.name)}
+        </span>
+        <h1>{shared.name}</h1>
+        <p>
+          {shared.threshold === 1
+            ? `One wallet for ${shared.people} people. Any of you can pay from it on your own.`
+            : `One wallet for ${shared.people} people. Any ${shared.threshold} of you must say yes before money leaves, and Tempo checks it.`}
+        </p>
+        <div className="sh-faces">
+          {shared.members.map((m) => (
+            <span key={m.wallet} className="sh-face" data-status={m.status}>
+              <Avatar name={m.name} id={m.wallet} size={34} />
+              <small>{firstName(m.name)}</small>
+            </span>
+          ))}
+          {/* This seat: yours once you've joined, waiting for you until then. */}
+          {gone ? null : (
+            <span
+              className="sh-face"
+              data-status={joined ? 'joined' : 'invited'}
+              data-link={joined ? undefined : 'yes'}
+            >
+              <Avatar name={name || seat.name} id={profile.address} size={34} />
+              <small>{joined ? 'You' : firstName(name || seat.name)}</small>
+            </span>
+          )}
+          {(shared.waiting ?? []).map((who, i) => (
+            // Seats are only names here, and two can share one.
+            // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list from one read
+            <span key={`${who}:${i}`} className="sh-face" data-status="invited" data-link="yes">
+              <Avatar name={who} id={`${who}:${i}`} size={34} />
+              <small>{firstName(who)}</small>
+            </span>
+          ))}
+        </div>
+      </section>
+
+      {joined ? (
+        <>
+          <p className="sh-fine sh-join-note">
+            You’re in. {makerName} checks who joined by link, then the wallet is made, and it shows
+            under Shared wallets with its address.
+          </p>
+          <Link href="/wallet/shared" className="pill pill-block bk-go" data-tone="coral">
+            <span className="pill-label">See your shared wallets</span>
+            <span className="pill-cap">
+              <Icon name="arrow" size={18} />
+            </span>
+          </Link>
+        </>
+      ) : gone ? (
+        <>
+          <p className="form-error">
+            {own
+              ? 'You’re in this shared wallet already.'
+              : closed
+                ? `This shared wallet is made already. Ask ${makerName} if you should be in it.`
+                : `Someone took this place already. If it was meant for you, ask ${makerName} for a new link.`}
+          </p>
+          <Link href="/wallet/shared" className="pill pill-block bk-go" data-tone="ink">
+            <span className="pill-label">Your shared wallets</span>
+            <span className="pill-cap">
+              <Icon name="arrow" size={18} />
+            </span>
+          </Link>
+        </>
+      ) : (
+        <>
+          <label className="bk-label" htmlFor="sh-join-name">
+            Your name, as the others see it
+          </label>
+          <input
+            id="sh-join-name"
+            className="bk-input"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={seat.name}
+            maxLength={40}
+          />
+          {error ? <p className="form-error">{error}</p> : null}
+          <button
+            type="button"
+            className="pill pill-block bk-go"
+            data-tone="coral"
+            disabled={busy}
+            onClick={() => void join()}
+          >
+            <span className="pill-label">{busy ? 'Joining…' : `Join ${shared.name}`}</span>
+            <span className="pill-cap">
+              <Icon name="arrow" size={18} />
+            </span>
+          </button>
+          <p className="bk-fine">
+            You approve its payments with this wallet’s passkey, from your own Ren. Joining moves no
+            money. {makerName} checks who joined by link before it’s made.
+          </p>
+        </>
+      )}
+    </div>
   )
 }
 
@@ -228,20 +617,36 @@ export function NewSharedScreen() {
   const [name, setName] = useState('')
   const [picked, setPicked] = useState<{ wallet: Address; name: string }[]>([])
   const [typed, setTyped] = useState('')
+  // People without a Ren address yet, by name: each gets a link to join with.
+  const [seats, setSeats] = useState<{ key: string; name: string }[]>([])
+  const [seatName, setSeatName] = useState('')
   const [threshold, setThreshold] = useState(2)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Made, with links to send: shown once, here.
+  const [made, setMade] = useState<{ name: string; links: SharedLink[] } | null>(null)
   if (!profile) return null
+  if (made) return <SendLinks name={made.name} links={made.links} />
 
-  const total = picked.length + 1
+  const others = picked.length + seats.length
+  const total = others + 1
+  const full = others >= MAX_OTHERS
   const toggle = (wallet: Address, who: string) =>
     setPicked((now) =>
       now.some((p) => isAddressEqual(p.wallet, wallet))
         ? now.filter((p) => !isAddressEqual(p.wallet, wallet))
-        : now.length >= 7
+        : full
           ? now
           : [...now, { wallet, name: who }],
     )
+  const addSeat = () => {
+    const who = seatName.trim()
+    if (!who) return setError('Write the name of who the link is for.')
+    if (full) return setError(`A shared wallet has ${MAX_OTHERS + 1} people at most.`)
+    setError(null)
+    setSeats((now) => [...now, { key: crypto.randomUUID(), name: who }])
+    setSeatName('')
+  }
   const addTyped = () => {
     const value = typed.trim()
     if (!isAddress(value)) return setError('That isn’t a Ren address.')
@@ -252,17 +657,19 @@ export function NewSharedScreen() {
   }
   const make = async () => {
     if (!name.trim()) return setError('Give it a name.')
-    if (picked.length < 1) return setError('Add at least one other person.')
+    if (others < 1) return setError('Add at least one other person.')
     setBusy(true)
     setError(null)
     try {
-      await makeShared(profile.address, signMessage, {
+      const shared = await makeShared(profile.address, signMessage, {
         name: name.trim(),
         yourName: profile.name,
         threshold: Math.min(threshold, total),
         members: picked,
+        links: seats.map((seat) => ({ name: seat.name })),
       })
-      router.push('/wallet/shared')
+      if (shared.links.length) setMade({ name: shared.name, links: shared.links })
+      else router.push('/wallet/shared')
     } catch (e) {
       setError(problemOf(e))
       setBusy(false)
@@ -338,6 +745,52 @@ export function NewSharedScreen() {
         </button>
       </div>
 
+      <h2 className="bk-label">Not on Ren yet? Invite by link</h2>
+      {seats.length ? (
+        <div className="sh-people">
+          {seats.map((seat) => (
+            <button
+              key={seat.key}
+              type="button"
+              className="sh-person"
+              data-on="yes"
+              data-link="yes"
+              aria-label={`Remove the link for ${seat.name}`}
+              onClick={() => setSeats((now) => now.filter((x) => x.key !== seat.key))}
+            >
+              <span className="sh-link-mark" aria-hidden="true">
+                <Icon name="share" size={14} />
+              </span>
+              <span>{seat.name}</span>
+              <Icon name="close" size={14} />
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <form
+        className="sh-add"
+        onSubmit={(e) => {
+          e.preventDefault()
+          addSeat()
+        }}
+      >
+        <input
+          className="bk-input"
+          value={seatName}
+          onChange={(e) => setSeatName(e.target.value)}
+          placeholder="Their name"
+          maxLength={40}
+          aria-label="Name of who the link is for"
+        />
+        <button type="submit" className="mini mini-ink">
+          Add link
+        </button>
+      </form>
+      <p className="bk-fine">
+        They open the link, make a Ren wallet if they need one, and join. You check who joined
+        before the wallet is made.
+      </p>
+
       <h2 className="bk-label">How many must approve a payment</h2>
       <div className="sh-threshold">
         <span
@@ -378,16 +831,85 @@ export function NewSharedScreen() {
         </span>
       </button>
       <p className="bk-fine">
-        Each person joins from their own Ren. Its address works as soon as everyone has.
+        {seats.length
+          ? 'Each person joins from their own Ren. Its address works once everyone has, and you’ve checked who came by link.'
+          : 'Each person joins from their own Ren. Its address works as soon as everyone has.'}
       </p>
     </div>
+  )
+}
+
+/** Everyone but the maker: a shared wallet has eight people at most (the API's MAX_SHARED_MEMBERS). */
+const MAX_OTHERS = 7
+
+/**
+ * Just made, with seats by link: each link, to send to its person. They're shown to the maker only,
+ * here and again from the list while nobody has taken them.
+ */
+function SendLinks({ name, links }: { name: string; links: SharedLink[] }) {
+  return (
+    <div className="w-screen sh">
+      <ScreenHead title="Send the links" />
+      <section className="bk-hero" data-state="off">
+        <span className="bk-badge">
+          <Icon name="share" size={14} /> {name}
+        </span>
+        <h1>{links.length === 1 ? 'One link to send.' : `${links.length} links to send.`}</h1>
+        <p>
+          Send each to its person only: whoever opens it first takes that place. You’ll see who did,
+          and the wallet is made once you’ve checked.
+        </p>
+      </section>
+      <ul className="sh-links">
+        {links.map((l, i) => (
+          <SeatLink key={l.id} link={l} index={i} />
+        ))}
+      </ul>
+      <Link href="/wallet/shared" className="pill pill-block bk-go" data-tone="coral">
+        <span className="pill-label">Done</span>
+        <span className="pill-cap">
+          <Icon name="check" size={18} />
+        </span>
+      </Link>
+    </div>
+  )
+}
+
+/** One seat's link: who it's for, and ways to send it. */
+function SeatLink({ link, index }: { link: SharedLink; index: number }) {
+  const url = inviteUrl(link.code)
+  const [shared, setShared] = useState(false)
+  const share = async () => {
+    const nav = navigator as Navigator & { share?: (data: ShareData) => Promise<void> }
+    const text = `Join our shared wallet on Ren, ${firstName(link.name)}:`
+    if (nav.share) await nav.share({ title: 'A shared wallet', text, url }).catch(() => {})
+    else {
+      await navigator.clipboard.writeText(`${text} ${url}`).catch(() => {})
+      setShared(true)
+      setTimeout(() => setShared(false), 1600)
+    }
+  }
+  return (
+    <li className="sh-link" style={{ '--i': index } as React.CSSProperties}>
+      <Avatar name={link.name} id={link.id} size={36} />
+      <span>
+        <strong>For {link.name}</strong>
+        <code title={url}>{url.replace(/^https?:\/\//, '')}</code>
+      </span>
+      <span className="sh-link-actions">
+        <CopyButton text={url} className="mini" />
+        <button type="button" className="mini mini-ink" onClick={() => void share()}>
+          <Icon name={shared ? 'check' : 'share'} size={16} /> {shared ? 'Copied' : 'Send'}
+        </button>
+      </span>
+    </li>
   )
 }
 
 // ── One shared wallet ───────────────────────────────────────────────────────────────────────
 
 export function SharedWalletScreen({ account }: { account: string }) {
-  const { profile, network, contacts, signMessage, deviceKey } = useWallet()
+  const { profile, network, contacts, signMessage, deviceKey, keys } = useWallet()
   const [detail, setDetail] = useState<SharedDetail | null>(null)
   const [view, setView] = useState<WalletAccountView | null>(null)
   const [balance, setBalance] = useState<bigint | null>(null)
@@ -397,25 +919,38 @@ export function SharedWalletScreen({ account }: { account: string }) {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Why the wallet hasn't opened yet (a failed read), apart from a failed action's `error`.
+  const [unloaded, setUnloaded] = useState<string | null>(null)
   const address = isAddress(account) ? getAddress(account) : null
 
-  const load = useCallback(async () => {
-    if (!profile || !address) return
-    const [d, v, b] = await Promise.all([
-      sharedDetail(profile.address, address).catch((e) => {
-        setError(problemOf(e))
-        return null
-      }),
-      getWalletAccount(address).catch(() => null),
-      balanceOf(network, address).catch(() => null),
-    ])
-    if (d) setDetail(d)
-    if (v) setView(v)
-    if (b !== null) setBalance(b)
-  }, [address, network, profile])
+  // The first read may ask for the passkey; the refreshes after it never do.
+  const load = useCallback(
+    async (ask = true) => {
+      if (!profile || !address) return
+      const token = ask ? keys.token() : Promise.resolve(keys.tokenIfOpen())
+      const [d, v, b] = await Promise.all([
+        token
+          .then((t) => (t ? sharedDetail(profile.address, address, t) : null))
+          .catch((e) => {
+            setUnloaded(problemOf(e))
+            return null
+          }),
+        getWalletAccount(address).catch(() => {
+          setUnloaded('Tempo didn’t answer. Ren keeps trying; nothing changed.')
+          return null
+        }),
+        balanceOf(network, address).catch(() => null),
+      ])
+      if (d) setDetail(d)
+      if (v) setView(v)
+      if (d && v) setUnloaded(null)
+      if (b !== null) setBalance(b)
+    },
+    [address, keys.token, keys.tokenIfOpen, network, profile],
+  )
   useEffect(() => {
     void load()
-    const timer = setInterval(() => void load(), 5000)
+    const timer = setInterval(() => void load(false), 5000)
     return () => clearInterval(timer)
   }, [load])
   const flash = useFlash(balance)
@@ -425,8 +960,8 @@ export function SharedWalletScreen({ account }: { account: string }) {
     return (
       <div className="w-screen sh">
         <ScreenHead title="Shared wallet" />
-        {error ? (
-          <p className="form-error">{error}</p>
+        {unloaded ? (
+          <p className="form-error">{unloaded}</p>
         ) : (
           <div className="w-loading" aria-busy="true" />
         )}
@@ -526,7 +1061,7 @@ export function SharedWalletScreen({ account }: { account: string }) {
           {detail.name} · any {detail.threshold} of {detail.members.length}
         </small>
         <strong key={flash} data-flash={flash ? 'yes' : undefined}>
-          {balance === null ? '—' : formatUsd(balance)}
+          {balance === null ? '…' : formatUsd(balance)}
         </strong>
         <span className="sh-address">
           <code>{short(address)}</code>
@@ -725,22 +1260,27 @@ export function SharedWalletScreen({ account }: { account: string }) {
  * an invite waiting shown the moment there is one.
  */
 export function TempoAccountCards() {
-  const { profile, account } = useWallet()
+  const { profile, account, keys } = useWallet()
   const [shared, setShared] = useState<{ wallets: number; invites: number } | null>(null)
+  // Home never asks for the passkey: counts show once this tab has signed in.
+  const signedIn = keys.status === 'ready'
   useEffect(() => {
-    if (!profile) return
+    if (!profile || !signedIn) return
     let live = true
-    const load = () =>
-      sharedOf(profile.address)
+    const load = () => {
+      const token = keys.tokenIfOpen()
+      if (!token) return
+      sharedOf(profile.address, token)
         .then((d) => live && setShared({ wallets: d.wallets.length, invites: d.invites.length }))
         .catch(() => {})
+    }
     void load()
     const timer = setInterval(load, 10_000)
     return () => {
       live = false
       clearInterval(timer)
     }
-  }, [profile])
+  }, [profile, signedIn, keys.tokenIfOpen])
   if (!profile) return null
   const backedUp = Boolean(account?.config) && account?.kind === 'personal'
   const invites = shared?.invites ?? 0
