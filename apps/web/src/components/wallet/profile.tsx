@@ -41,6 +41,8 @@ export function Profile() {
   const [forgetting, setForgetting] = useState(false)
   useEffect(() => setOrigin(window.location.origin), [])
   if (!profile) return null
+  // A Tempo Account (Sign in with Tempo): Tempo holds its keys, so the passkey features stay off.
+  const ren = profile.via !== 'tempo'
 
   const payments = activity.filter((e) => e.kind === 'paid' || e.kind === 'sent').length
   const moved = activity.reduce((sum, e) => sum + BigInt(e.amount), 0n)
@@ -96,7 +98,7 @@ export function Profile() {
 
       {/* One Cash out, as on Home: your accounts, or a new one starting with your own country
           (components/wallet/cash-out-world.tsx); Nigeria goes to naira (components/wallet/naira.tsx). */}
-      {onTempo ? (
+      {onTempo && ren ? (
         <Link href="/wallet/cash-out" className="w-add-chain">
           <span>
             <strong>Cash out</strong>
@@ -107,7 +109,7 @@ export function Profile() {
       ) : null}
 
       {/* Shared wallets on Tempo (components/wallet/shared.tsx): any two of three approve. */}
-      {onTempo ? (
+      {onTempo && ren ? (
         <Link href="/wallet/shared" className="w-add-chain">
           <span>
             <strong>Shared wallets</strong>
@@ -118,7 +120,7 @@ export function Profile() {
       ) : null}
 
       {/* A backup signer on Tempo (components/wallet/backup.tsx): lose the phone, keep the wallet. */}
-      {onTempo ? (
+      {onTempo && ren ? (
         <Link href="/wallet/backup" className="w-add-chain">
           <span>
             <strong>Backup</strong>
@@ -133,7 +135,7 @@ export function Profile() {
       ) : null}
 
       {/* The dollar card (components/wallet/dollar-card.tsx). */}
-      {onTempo ? (
+      {onTempo && ren ? (
         <Link href="/wallet/card" className="w-add-chain">
           <span>
             <strong>Dollar card</strong>
@@ -182,7 +184,43 @@ export function Profile() {
         </label>
       </section>
 
-      <section className="w-keys">
+      {ren ? null : (
+        <section className="w-keys">
+          <div className="w-keys-head">
+            <span className="w-keys-icon">
+              <Icon name="bolt" size={20} />
+            </span>
+            <span>
+              <strong>Your Tempo account</strong>
+              <small>{profile.email || 'Signed in with Tempo'}</small>
+            </span>
+          </div>
+          <div className="w-rules">
+            <span>$50 a day without asking</span>
+            <span>More asks in Tempo</span>
+            <span>30 days, then sign in again</span>
+          </div>
+          <p className="w-fine">
+            Tempo keeps your account’s keys, and only you can withdraw. This browser keeps one key
+            that Tempo limits to $50 a day, and Ren pays the network fee. Shared wallets, Backup and
+            the dollar card need a Ren wallet with its own passkey.
+          </p>
+          <a
+            className="w-add-chain"
+            href="https://wallet.tempo.xyz"
+            target="_blank"
+            rel="noreferrer"
+          >
+            <span>
+              <strong>Open Tempo Wallet</strong>
+              <small>See or remove what Ren can spend</small>
+            </span>
+            <Icon name="external" size={18} />
+          </a>
+        </section>
+      )}
+
+      <section className="w-keys" hidden={!ren}>
         <div className="w-keys-head">
           <span className="w-keys-icon">
             <Icon name="face" size={20} />
@@ -220,10 +258,17 @@ export function Profile() {
 
       {forgetting ? (
         <div className="w-forget">
-          <p>
-            This browser forgets your wallet. Your money stays on {chainName}, and your passkey
-            opens it again here or in the Ren app: choose <em>Open my Ren wallet</em>.
-          </p>
+          {ren ? (
+            <p>
+              This browser forgets your wallet. Your money stays on {chainName}, and your passkey
+              opens it again here or in the Ren app: choose <em>Open my Ren wallet</em>.
+            </p>
+          ) : (
+            <p>
+              Ren signs out of your Tempo account on this browser. Your money stays in it: choose{' '}
+              <em>Sign in with Tempo</em> to come back.
+            </p>
+          )}
           <div className="w-forget-actions">
             <button type="button" className="mini" onClick={() => setForgetting(false)}>
               Keep it

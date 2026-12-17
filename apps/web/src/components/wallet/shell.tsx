@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation'
 import { Art, Brand, Icon, type IconName, Wordmark } from '@/components/brand'
 import { chainName } from '@/lib/chain'
 import { formatUsd, toBase } from '@/lib/wallet/money'
-import { useWallet } from './provider'
+import { isTempoAccount, PASSKEY_ONLY, useWallet } from './provider'
 import { Avatar } from './ui'
 import { Welcome } from './welcome'
 
@@ -15,8 +15,10 @@ import { Welcome } from './welcome'
  * the middle.
  */
 export function WalletShell({ children }: { children: React.ReactNode }) {
-  const { status } = useWallet()
+  const { status, profile } = useWallet()
   const path = usePathname()
+  const passkeyOnly =
+    isTempoAccount(profile) && PASSKEY_ROUTES.some((r) => path === r || path.startsWith(`${r}/`))
 
   return (
     <div className="w-app">
@@ -29,12 +31,54 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
           <div className="w-loading" aria-busy="true" />
         ) : status === 'none' ? (
           <Welcome forShop={path.startsWith('/wallet/shop')} />
+        ) : passkeyOnly ? (
+          <PasskeyOnly />
         ) : (
           children
         )}
       </main>
 
       {status === 'ready' ? <Dock path={path} /> : null}
+    </div>
+  )
+}
+
+/**
+ * What only a Ren wallet with its own passkey does: a Tempo Account sees PasskeyOnly there. Backup
+ * says itself how a Tempo Account is recovered (components/wallet/backup.tsx).
+ */
+const PASSKEY_ROUTES = [
+  '/wallet/keys',
+  '/wallet/shared',
+  '/wallet/private',
+  '/wallet/card',
+  '/wallet/cash-out',
+  '/wallet/other',
+  '/wallet/shop',
+  '/wallet/accept',
+]
+
+/** A Tempo Account on a passkey feature: what it is for, and the way back. */
+function PasskeyOnly() {
+  return (
+    <div className="w-screen">
+      <section className="w-passkey-only">
+        <span className="w-keys-icon">
+          <Icon name="face" size={20} />
+        </span>
+        <h1>This one needs a Ren passkey</h1>
+        <p>{PASSKEY_ONLY}</p>
+        <p className="w-fine">
+          To use it, forget your Tempo account on this browser under Me, then choose{' '}
+          <em>Create my wallet</em>. Your Tempo account keeps its money either way.
+        </p>
+        <Link href="/wallet" className="pill pill-block" data-tone="coral">
+          <span className="pill-label">Back to Home</span>
+          <span className="pill-cap">
+            <Icon name="home" size={18} />
+          </span>
+        </Link>
+      </section>
     </div>
   )
 }
@@ -85,6 +129,8 @@ function Dock({ path }: { path: string }) {
 function DockFoot() {
   const { profile, shop, knownShop, network } = useWallet()
   if (!profile) return null
+  // A shop is opened with a Ren passkey (PASSKEY_ROUTES), so a Tempo account sees only itself here.
+  const shopCard = !isTempoAccount(profile) || shop
   const name = shop?.name ?? knownShop
   const today = shop?.today
   const line = shop
@@ -96,17 +142,19 @@ function DockFoot() {
       : 'Take payments into this wallet'
   return (
     <div className="w-dock-foot">
-      <Link
-        href={shop ? '/dashboard' : name ? '/wallet/shop?go=signin' : '/wallet/shop?go=open'}
-        className="w-dock-shop"
-      >
-        <Art name="badge-shop" size={38} />
-        <span>
-          <strong>{name ?? 'Open a shop'}</strong>
-          <small>{line}</small>
-        </span>
-        <Icon name="chevron" size={16} />
-      </Link>
+      {shopCard ? (
+        <Link
+          href={shop ? '/dashboard' : name ? '/wallet/shop?go=signin' : '/wallet/shop?go=open'}
+          className="w-dock-shop"
+        >
+          <Art name="badge-shop" size={38} />
+          <span>
+            <strong>{name ?? 'Open a shop'}</strong>
+            <small>{line}</small>
+          </span>
+          <Icon name="chevron" size={16} />
+        </Link>
+      ) : null}
       <Link href="/wallet/profile" className="w-dock-me">
         <Avatar name={profile.name} id={profile.address} size={34} />
         <span>

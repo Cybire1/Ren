@@ -12,13 +12,26 @@ export async function POST(request: Request) {
       { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Too large' } },
       { status: 413 },
     )
-  const response = await fetch(kovaUrl('/rpc/relay'), {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body,
-  })
-  return new Response(await response.text(), {
-    status: response.status,
-    headers: { 'content-type': 'application/json' },
-  })
+  try {
+    const response = await fetch(kovaUrl('/rpc/relay'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    })
+    return new Response(await response.text(), {
+      status: response.status,
+      headers: { 'content-type': 'application/json' },
+    })
+  } catch (error) {
+    // Ren's API didn't answer: a JSON-RPC error the wallet reads as "nothing was sent".
+    console.error('[relay] unreachable', error)
+    return Response.json(
+      {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32603, message: 'Ren can’t be reached right now. Nothing was sent.' },
+      },
+      { status: 502 },
+    )
+  }
 }

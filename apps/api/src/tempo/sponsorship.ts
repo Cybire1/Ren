@@ -110,14 +110,13 @@ function keyChangeProblem(
 ): string | null | undefined {
   const [call] = calls
   if (request.keyAuthorization) {
-    if (
-      calls.length !== 1 ||
-      !call ||
-      (call.to && !isAddressEqual(call.to, ZERO)) ||
-      (call.data && call.data !== '0x')
-    )
-      return 'a key authorization is sponsored on its own'
-    return null
+    if (calls.length !== 1 || !call) return 'a key authorization rides on one call at most'
+    if ((!call.to || isAddressEqual(call.to, ZERO)) && (!call.data || call.data === '0x'))
+      return null
+    // A key authorization riding on one payment, as an access key's first transaction carries it
+    // (Sign in with Tempo's access key, lib/wallet/tempo-id.ts in the web app): the payment is
+    // judged like any other, and Ren pays the fee only if it would for the payment alone.
+    return undefined
   }
   if (
     calls.length === 1 &&

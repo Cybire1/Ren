@@ -50,6 +50,7 @@ import {
 } from '@/lib/wallet/money'
 import { fetchNoteKey, noteKeys, openNote, publishNoteKey } from '@/lib/wallet/notes'
 import { endSession, sessionAccount, spend, startSession } from '@/lib/wallet/session'
+import { payWithTempo, signInWithTempo, signOutOfTempo } from '@/lib/wallet/tempo-id'
 import { lockZone, type ZoneConfig } from '@/lib/wallet/zone'
 import { type KeysValue, useKeys } from './keys-state'
 import { isZonePortal, type PrivateValue, usePrivate } from './private-state'
@@ -73,9 +74,29 @@ export interface Profile {
   signer?: Address
   name: string
   currency: DisplayCurrency
-  passkey: PasskeyCredentialMetadata
+  /** The Ren passkey that opens this wallet. Absent for a Tempo Account. */
+  passkey?: PasskeyCredentialMetadata
+  /**
+   * `tempo`: the wallet is the person's Tempo Account (Sign in with Tempo, lib/wallet/tempo-id.ts).
+   * Tempo holds its keys; Ren holds an access key Tempo limits, and features that need a Ren
+   * passkey (backup, shared wallets, keys, private dollars, cards, a shop) stay off.
+   */
+  via?: 'tempo'
+  /** The email the Tempo Account signs in with. */
+  email?: string
   createdAt: number
 }
+
+/** Whether this wallet is a Tempo Account rather than a Ren passkey wallet. */
+export const isTempoAccount = (profile: Profile | null) => profile?.via === 'tempo'
+
+/** Said when a Tempo Account reaches something only a Ren passkey wallet does. */
+export const PASSKEY_ONLY =
+  'This needs a Ren wallet with its own passkey. Your Tempo account sends, receives and pays.'
+
+/** How a Tempo account approves a payment: Ren's access key within its daily limit, else Tempo. */
+export const TEMPO_APPROVES =
+  'Up to $50 a day goes at once. Above that, Tempo’s window asks you to approve.'
 
 export type EntryKind = 'paid' | 'sent' | 'received' | 'added'
 
@@ -128,6 +149,8 @@ interface Note {
 const PROFILE = 'kova.web.profile.v1'
 const HIDE = 'kova.web.hideBalance.v1'
 const notesKey = (address: string) => `kova.web.notes.v1.${address.toLowerCase()}`
+/** A Tempo Account's people, kept on this browser: it has no Ren passkey to seal a vault with. */
+const peopleKey = (address: string) => `kova.web.people.v1.${address.toLowerCase()}`
 const shopKey = (address: string) => `kova.web.shop.v1.${address.toLowerCase()}`
 
 const read = <T,>(key: string): T | null => {
@@ -160,7 +183,13 @@ interface WalletValue {
   status: 'loading' | 'none' | 'ready'
   profile: Profile | null
   balance: bigint | null
+  /** The last balance read failed: Tempo didn't answer (the balance shows what it last was, if any). */
+  balanceUnread: boolean
   activity: Entry[]
+  /** Whether this wallet's history has been read once: until then, no activity isn't "nothing yet". */
+  activityLoaded: boolean
+  /** The last history read failed (Ren keeps trying): shown, rather than loading for ever. */
+  activityUnread: boolean
   contacts: Contact[]
   rates: Rates
   liveRates: LiveRates | null
@@ -170,6 +199,8 @@ interface WalletValue {
   create: (name: string, currency: DisplayCurrency) => Promise<void>
   /** The wallet an existing passkey holds: the app's, or one made here before. */
   open: () => Promise<{ named: boolean }>
+  /** Sign in with Tempo: the person's Tempo Account is the wallet (lib/wallet/tempo-id.ts). */
+  openWithTempo: () => Promise<{ named: boolean }>
   send: (to: Contact, amount: bigint, note?: string) => Promise<Moved>
   /** Whether a private note to them can be read by them (they've published a note key). */
   noteReaches: (address: string) => Promise<boolean>
@@ -204,6 +235,8 @@ interface WalletValue {
   keys: KeysValue
   /** Who controls this wallet (Tempo T14): its key alone, or its signers with a backup. */
   account: WalletAccountView | null
+  /** Reads `account` from Tempo again; null when Tempo didn't answer or the wallet signs in with Tempo. */
+  refreshAccount: () => Promise<WalletAccountView | null>
   /** Adds a backup passkey: the wallet upgrades in place on Tempo, same address and balance. */
   addBackup: (
     label: string,
@@ -291,6 +324,9 @@ export function WalletProvider({
   const [balance, setBalance] = useState<bigint | null>(null)
   const [otherDollars, setOtherDollars] = useState<OtherHolding[]>([])
   const [transfers, setTransfers] = useState<IndexedTransfer[]>([])
+  const [activityLoaded, setActivityLoaded] = useState(false)
+  const [activityUnread, setActivityUnread] = useState(false)
+  const [balanceUnread, setBalanceUnread] = useState(false)
   const [notes, setNotes] = useState<Record<string, Note>>({})
   const [saved, setSaved] = useState<Contact[]>([])
   const [hideBalance, setHide] = useState(false)
@@ -319,6 +355,7 @@ export function WalletProvider({
     if (stored && isAddress(stored.address) && isDisplayCurrency(stored.currency)) {
       setProfile(stored)
       setNotes(read<Record<string, Note>>(notesKey(stored.address)) ?? {})
+      if (stored.via === 'tempo') setSaved(read<Contact[]>(peopleKey(stored.address)) ?? [])
       setKnownShop(read<string>(shopKey(stored.address)))
       setStatus('ready')
     } else setStatus('none')
@@ -342,9 +379,12 @@ export function WalletProvider({
     if (!profile) return
     const [next, others] = await Promise.all([
       balanceOf(network, profile.address).catch(() => null),
-      onTempo ? otherDollarBalances(network, profile.address).catch(() => null) : null,
+      onTempo && profile.via !== 'tempo'
+        ? otherDollarBalances(network, profile.address).catch(() => null)
+        : null,
     ])
     if (next !== null) setBalance(next)
+    setBalanceUnread(next === null)
     if (others !== null) setOtherDollars(others)
   }, [network, profile])
 
@@ -353,6 +393,7 @@ export function WalletProvider({
     if (!profile) return
     for (let page = 0; page < 20; page++) {
       const batch = await transfersAfter(profile.address, cursor.current).catch(() => null)
+      setActivityUnread(!batch)
       if (!batch) return
       if (batch.data.length) {
         setTransfers((current) => {
@@ -361,7 +402,10 @@ export function WalletProvider({
         })
       }
       cursor.current = batch.indexed_through
-      if (!batch.has_more) return
+      if (!batch.has_more) {
+        setActivityLoaded(true)
+        return
+      }
     }
   }, [profile])
 
@@ -375,7 +419,10 @@ export function WalletProvider({
     if (!profile) return
     cursor.current = '0'
     setTransfers([])
+    setActivityLoaded(false)
+    setActivityUnread(false)
     setBalance(null)
+    setBalanceUnread(false)
     void refresh()
     const tick = () => {
       if (document.visibilityState === 'visible') void refresh()
@@ -391,7 +438,7 @@ export function WalletProvider({
   // Who controls the wallet, as Ren read it from Tempo: needed before approving anything once it
   // has a backup, since Tempo checks every approval against the configuration.
   const refreshAccount = useCallback(async () => {
-    if (!profile || !onTempo) return null
+    if (!profile || !onTempo || profile.via === 'tempo') return null
     const next = await getWalletAccount(profile.address).catch(() => null)
     if (next) {
       accountRef.current = next
@@ -491,6 +538,26 @@ export function WalletProvider({
     return { named: Boolean(next.name) }
   }, [keepProfile, takeVault])
 
+  const openWithTempo = useCallback(async () => {
+    const { address, email } = await signInWithTempo(network)
+    const known = read<Profile>(PROFILE)
+    const same = known?.via === 'tempo' && known.address.toLowerCase() === address.toLowerCase()
+    const next: Profile = {
+      address,
+      via: 'tempo',
+      email,
+      name: same ? known.name : '',
+      currency: same && isDisplayCurrency(known.currency) ? known.currency : guessCurrency(),
+      createdAt: same ? known.createdAt : Date.now(),
+    }
+    keepProfile(next)
+    setSaved(read<Contact[]>(peopleKey(address)) ?? [])
+    setNotes(read<Record<string, Note>>(notesKey(address)) ?? {})
+    setKnownShop(null)
+    setStatus('ready')
+    return { named: Boolean(next.name) }
+  }, [keepProfile, network])
+
   /**
    * The account to approve `amount` with: the open session if it covers it, else the passkey
    * again. The passkey must open this same wallet; another passkey would be another wallet.
@@ -498,6 +565,7 @@ export function WalletProvider({
   const unlockKey = useCallback(
     async (amount: bigint): Promise<LocalAccount> => {
       if (!profile) throw new Error('Open your wallet first.')
+      if (profile.via === 'tempo') throw new Error(PASSKEY_ONLY)
       const open = sessionAccount(amount)
       if (open) return open
       const asserted = await openKovaPasskey(profile.passkey).catch((error) => {
@@ -558,6 +626,17 @@ export function WalletProvider({
   })
 
   const keys = useKeys({ network, address: profile?.address ?? null, unlock, unlockKey })
+
+  /** A Tempo Account pays: within Ren's access key at once, otherwise in Tempo's window. */
+  const payFromTempo = useCallback(
+    async (input: { to: Address; amount: bigint; memo?: Hex; note?: string }): Promise<Moved> => {
+      if (!profile) throw new Error('Open your wallet first.')
+      // payWithTempo refuses, before paying, a Tempo sign-in that isn't this wallet's account.
+      const { hash, ms } = await payWithTempo(network, { ...input, from: profile.address })
+      return { hash, ms, explorer: `${getNetwork(network).explorerUrl}/tx/${hash}` }
+    },
+    [network, profile],
+  )
 
   const addBackup = useCallback(
     async (label: string, onStep?: (step: 'passkey' | 'tempo' | 'saving') => void) => {
@@ -625,6 +704,7 @@ export function WalletProvider({
 
   const readNotes = useCallback(async () => {
     if (!profile) throw new Error('Open your wallet first.')
+    if (profile.via === 'tempo') throw new Error(PASSKEY_ONLY)
     const asserted = await openKovaPasskey(profile.passkey).catch((error) => {
       throw new Error(passkeyProblem(error))
     })
@@ -661,7 +741,8 @@ export function WalletProvider({
           { ...known, ...person, name: isUnnamed(person.name) && known ? known.name : person.name },
           ...rest,
         ].slice(0, 50)
-        backUp(vaultContents(profile, next))
+        if (profile.via === 'tempo') write(peopleKey(profile.address), next)
+        else backUp(vaultContents(profile, next))
         return next
       })
     },
@@ -675,6 +756,26 @@ export function WalletProvider({
       // Sealed for them and for you; if they have no note key yet, for you alone. A note seals to
       // a Monad transfer authorization, so on Tempo it stays a plain note on this device.
       const sealable = text && !onTempo ? text : undefined
+      if (profile.via === 'tempo') {
+        const moved = await payFromTempo({
+          to: getAddress(to.address),
+          amount,
+          note: text || `To ${to.name}`,
+        })
+        remember(moved.hash, {
+          name: to.name,
+          detail: text || 'Sent',
+          ms: moved.ms,
+          kind: 'sent',
+          to: to.address,
+          amount: amount.toString(),
+          at: Date.now(),
+          explorer: moved.explorer,
+        })
+        if (!isUnnamed(to.name)) rememberContact(to)
+        void refresh()
+        return moved
+      }
       const [account, theirs] = await Promise.all([
         unlock(amount),
         sealable ? fetchNoteKey(getAddress(to.address)) : null,
@@ -701,27 +802,37 @@ export function WalletProvider({
       void refresh()
       return moved
     },
-    [network, profile, refresh, remember, rememberContact, unlock],
+    [network, payFromTempo, profile, refresh, remember, rememberContact, unlock],
   )
 
   const sendToRen = useCallback(
     async (input: { to: Address; amount: bigint; memo: Hex; name: string; detail: string }) => {
       if (!profile) throw new Error('Open your wallet first.')
-      const account = await unlock(input.amount)
-      const started = performance.now()
-      const { receipt } = await relayedClient(network, account).token.transferSync({
-        token: getToken(network).address,
-        to: input.to,
-        amount: input.amount,
-        memo: input.memo,
-        feePayer: true,
-      })
-      if (receipt.status !== 'success')
-        throw new Error('Tempo didn’t take it. Nothing left your wallet.')
-      const moved: Moved = {
-        hash: receipt.transactionHash,
-        ms: Math.round(performance.now() - started),
-        explorer: `${getNetwork(network).explorerUrl}/tx/${receipt.transactionHash}`,
+      let moved: Moved
+      if (profile.via === 'tempo')
+        moved = await payFromTempo({
+          to: input.to,
+          amount: input.amount,
+          memo: input.memo,
+          note: input.detail,
+        })
+      else {
+        const account = await unlock(input.amount)
+        const started = performance.now()
+        const { receipt } = await relayedClient(network, account).token.transferSync({
+          token: getToken(network).address,
+          to: input.to,
+          amount: input.amount,
+          memo: input.memo,
+          feePayer: true,
+        })
+        if (receipt.status !== 'success')
+          throw new Error('Tempo didn’t take it. Nothing left your wallet.')
+        moved = {
+          hash: receipt.transactionHash,
+          ms: Math.round(performance.now() - started),
+          explorer: `${getNetwork(network).explorerUrl}/tx/${receipt.transactionHash}`,
+        }
       }
       spend(input.amount)
       remember(moved.hash, {
@@ -737,7 +848,7 @@ export function WalletProvider({
       void refresh()
       return moved
     },
-    [network, profile, refresh, remember, unlock],
+    [network, payFromTempo, profile, refresh, remember, unlock],
   )
 
   const turnIntoDollars = useCallback(
@@ -770,8 +881,15 @@ export function WalletProvider({
     async (charge: ChargeToPay) => {
       if (!profile) throw new Error('Open your wallet first.')
       const amount = BigInt(charge.amount_base)
-      const account = await unlock(amount)
-      const moved = await payCharge(network, account, charge)
+      const moved =
+        profile.via === 'tempo'
+          ? await payFromTempo({
+              to: getAddress(charge.pay_to),
+              amount,
+              memo: charge.memo as Hex,
+              note: charge.order?.stall?.name ?? charge.merchant_name,
+            })
+          : await payCharge(network, await unlock(amount), charge)
       spend(amount)
       remember(moved.hash, {
         name: charge.order?.stall?.name ?? charge.merchant_name,
@@ -786,7 +904,7 @@ export function WalletProvider({
       void refresh()
       return moved
     },
-    [network, profile, refresh, remember, unlock],
+    [network, payFromTempo, profile, refresh, remember, unlock],
   )
 
   const addTestDollars = useCallback(async () => {
@@ -830,6 +948,7 @@ export function WalletProvider({
   )
 
   const signOut = useCallback(() => {
+    if (profile?.via === 'tempo') void signOutOfTempo(network)
     endSession()
     if (zone && profile) void lockZone(zone, profile.address)
     vaultSecret.current = null
@@ -842,7 +961,7 @@ export function WalletProvider({
     setSaved([])
     setNotes({})
     setStatus('none')
-  }, [profile, zone])
+  }, [network, profile, zone])
 
   const rememberShop = useCallback(
     (name: string) => {
@@ -1078,7 +1197,10 @@ export function WalletProvider({
       status,
       profile,
       balance,
+      balanceUnread,
       activity,
+      activityLoaded,
+      activityUnread,
       contacts,
       rates,
       liveRates,
@@ -1086,6 +1208,7 @@ export function WalletProvider({
       setHideBalance,
       create,
       open,
+      openWithTempo,
       send,
       noteReaches,
       readNotes,
@@ -1104,6 +1227,7 @@ export function WalletProvider({
       privacy,
       keys,
       account,
+      refreshAccount,
       addBackup,
       findBackup,
       recover,
@@ -1111,6 +1235,7 @@ export function WalletProvider({
     }),
     [
       account,
+      refreshAccount,
       addBackup,
       findBackup,
       recover,
@@ -1126,7 +1251,10 @@ export function WalletProvider({
       status,
       profile,
       balance,
+      balanceUnread,
       activity,
+      activityLoaded,
+      activityUnread,
       contacts,
       rates,
       liveRates,
@@ -1134,6 +1262,7 @@ export function WalletProvider({
       setHideBalance,
       create,
       open,
+      openWithTempo,
       send,
       noteReaches,
       readNotes,

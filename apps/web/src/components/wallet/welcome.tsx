@@ -22,7 +22,7 @@ import { Avatar } from './ui'
 type Step =
   | { at: 'start' }
   | { at: 'name' }
-  | { at: 'waiting'; what: 'create' | 'open' }
+  | { at: 'waiting'; what: 'create' | 'open' | 'tempo' }
   | { at: 'recover' }
 
 /**
@@ -31,7 +31,7 @@ type Step =
  * in the app ("I already have Kova"). Nothing to install, no seed phrase, nothing kept but who you are.
  */
 export function Welcome({ forShop = false }: { forShop?: boolean }) {
-  const { create, open } = useWallet()
+  const { create, open, openWithTempo } = useWallet()
   const [step, setStep] = useState<Step>({ at: 'start' })
   const [name, setNameText] = useState('')
   const [currency, setCurrency] = useState<DisplayCurrency>('USD')
@@ -51,6 +51,19 @@ export function Welcome({ forShop = false }: { forShop?: boolean }) {
       await open()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The passkey didn’t work. Try again.')
+      setStep({ at: 'start' })
+    }
+  }
+
+  /** Sign in with Tempo: Tempo's window, then your Tempo account is your Ren wallet. */
+  const tempoWallet = async () => {
+    setError(null)
+    setStep({ at: 'waiting', what: 'tempo' })
+    try {
+      await openWithTempo()
+    } catch (e) {
+      const { tempoProblem } = await import('@/lib/wallet/tempo-id')
+      setError(tempoProblem(e))
       setStep({ at: 'start' })
     }
   }
@@ -197,6 +210,36 @@ export function Welcome({ forShop = false }: { forShop?: boolean }) {
           <Icon name="arrow" size={18} />
         </button>
       </div>
+      {onTempo ? (
+        <>
+          <div className="w-or" aria-hidden="true">
+            <span>or</span>
+          </div>
+          <button
+            type="button"
+            className="shop-wallet shop-wallet-make w-tempo-id"
+            disabled={step.at === 'waiting'}
+            onClick={() => void tempoWallet()}
+          >
+            <span className="wallet-glyph">
+              {step.at === 'waiting' && step.what === 'tempo' ? (
+                <span className="spinner w-spinner-light" aria-hidden="true" />
+              ) : (
+                <Icon name="bolt" size={16} />
+              )}
+            </span>
+            <span>
+              {step.at === 'waiting' && step.what === 'tempo'
+                ? 'Waiting for Tempo…'
+                : 'Sign in with Tempo'}
+              <small className="wallet-sub">
+                Use your Tempo account, with your email or a passkey
+              </small>
+            </span>
+            <Icon name="arrow" size={18} />
+          </button>
+        </>
+      ) : null}
       {error ? <p className="form-error">{error}</p> : null}
       {onTempo ? (
         <button
@@ -313,7 +356,7 @@ function Recover({ onBack }: { onBack: () => void }) {
       <h1 className="w-title">Found your wallet</h1>
       <div className="bk-recover-found">
         <small>Backed up with {found.passkey.label}</small>
-        <strong>{balance === null ? '—' : formatUsd(balance)}</strong>
+        <strong>{balance === null ? '…' : formatUsd(balance)}</strong>
         <code>{short(found.account.address)}</code>
       </div>
       <label className="sr-only" htmlFor="bk-name">

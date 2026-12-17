@@ -15,7 +15,7 @@ import { parseScanned } from '@/lib/wallet/links'
 import { baseToNumber, formatLocal, formatUsd } from '@/lib/wallet/money'
 import { sessionCovers } from '@/lib/wallet/session'
 import { ScreenHead } from './activity'
-import { useWallet } from './provider'
+import { isTempoAccount, TEMPO_APPROVES, useWallet } from './provider'
 
 interface Detector {
   detect(source: HTMLVideoElement): Promise<{ rawValue: string }[]>
@@ -185,6 +185,8 @@ type Charge = Omit<ChargeToPay, 'order'> & { status: string; order?: Checkout['o
 /** Paying a shop's charge from this wallet: what it's for, then paid in about a second. */
 export function PayCharge({ id }: { id: string }) {
   const { balance, payCheckout, profile, rates, privacy } = useWallet()
+  // A Tempo account pays in the open, approved by Ren's access key or Tempo's window.
+  const tempo = isTempoAccount(profile)
   const [charge, setCharge] = useState<Charge | null>(null)
   const [stage, setStage] = useState<Stage>({ at: 'loading' })
   // Privately: into the shop's private balance on the zone, so Tempo doesn't show which shop it paid.
@@ -194,7 +196,7 @@ export function PayCharge({ id }: { id: string }) {
     let live = true
     fetch(`/api/checkout/${encodeURIComponent(id)}`, { cache: 'no-store' })
       .then(async (r) => {
-        if (!r.ok) throw new Error()
+        if (!r.ok) throw new Error(r.status === 404 || r.status === 400 ? 'missing' : 'down')
         return (await r.json()) as Charge
       })
       .then((c) => {
@@ -214,9 +216,15 @@ export function PayCharge({ id }: { id: string }) {
         else setStage({ at: 'review' })
       })
       .catch(
-        () =>
+        (e: unknown) =>
           live &&
-          setStage({ at: 'closed', message: 'Ren couldn’t find this charge. Check the link.' }),
+          setStage({
+            at: 'closed',
+            message:
+              e instanceof Error && e.message === 'missing'
+                ? 'Ren couldn’t find this charge. Check the link.'
+                : 'Ren can’t be reached right now. Nothing was paid. Reload to try again.',
+          }),
       )
     return () => {
       live = false
@@ -369,7 +377,7 @@ export function PayCharge({ id }: { id: string }) {
               <strong>$0.00, Ren covers it</strong>
             </div>
           </div>
-          {privacy.zone && !order?.reward ? (
+          {privacy.zone && !order?.reward && !tempo ? (
             <button
               type="button"
               role="switch"
@@ -397,7 +405,11 @@ export function PayCharge({ id }: { id: string }) {
             <p className="form-error">
               {stage.message}
               {/* A timeout may still land: then the message says so, and we don't claim otherwise. */}
-              {/went through/i.test(stage.message) ? '' : ' Nothing was paid.'}
+              {/went through|hasn’t moved|nothing (moved|left|was paid|changed)/i.test(
+                stage.message,
+              )
+                ? ''
+                : ' Nothing was paid.'}
             </p>
           ) : null}
           {short_ ? (
@@ -437,14 +449,16 @@ export function PayCharge({ id }: { id: string }) {
                   : `Pay ${formatUsd(amount)}${secret ? ' privately' : ''}`}
               </span>
               <span className="pill-cap">
-                <Icon name={sessionCovers(amount) ? 'bolt' : 'face'} size={18} />
+                <Icon name={tempo || sessionCovers(amount) ? 'bolt' : 'face'} size={18} />
               </span>
             </button>
           )}
           <p className="w-fine w-center">
-            {sessionCovers(amount)
-              ? 'Your wallet is open, so this one needs no passkey.'
-              : 'Your passkey approves it. The shop gets it in about a second.'}
+            {tempo
+              ? TEMPO_APPROVES
+              : sessionCovers(amount)
+                ? 'Your wallet is open, so this one needs no passkey.'
+                : 'Your passkey approves it. The shop gets it in about a second.'}
           </p>
         </div>
       )}

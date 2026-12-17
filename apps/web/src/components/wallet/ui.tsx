@@ -121,10 +121,11 @@ export const isFresh = (entry: Entry) => incoming(entry) && Date.now() - entry.a
  * first step instead: one button to add test dollars, and Reni waiting to catch them.
  */
 export function BalanceCard({ fresh, empty }: { fresh?: Entry | null; empty?: boolean }) {
-  const { balance, profile, rates, hideBalance, setHideBalance, network } = useWallet()
+  const { balance, balanceUnread, profile, rates, hideBalance, setHideBalance, network } =
+    useWallet()
   const usd = balance === null ? null : formatUsd(balance)
   const [whole, cents] =
-    usd === null ? ['—', ''] : [usd.slice(1, usd.lastIndexOf('.')), usd.slice(usd.lastIndexOf('.'))]
+    usd === null ? ['…', ''] : [usd.slice(1, usd.lastIndexOf('.')), usd.slice(usd.lastIndexOf('.'))]
   const currency = profile?.currency ?? 'USD'
   const testnet = network === 'testnet'
   return (
@@ -179,6 +180,11 @@ export function BalanceCard({ fresh, empty }: { fresh?: Entry | null; empty?: bo
           </>
         )}
       </p>
+      {usd === null && balanceUnread ? (
+        <p className="w-balance-note" role="status">
+          Can’t reach Tempo right now. Ren keeps trying.
+        </p>
+      ) : null}
       {empty ? (
         <>
           <p className="w-balance-ready">Your wallet is ready.</p>

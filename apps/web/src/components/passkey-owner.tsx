@@ -13,6 +13,8 @@ interface WebWallet {
   address: string
   name: string
   passkey: { credentialId: string; transports?: readonly string[] }
+  /** 'tempo': a Tempo Account signed in with Tempo, which has no Ren passkey to sign in with. */
+  via?: string
 }
 
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`
@@ -52,7 +54,9 @@ export function PasskeyOwner({
     setHome(passkeyHome())
     try {
       const raw = localStorage.getItem('kova.web.profile.v1')
-      if (raw) setWallet(JSON.parse(raw) as WebWallet)
+      const stored = raw ? (JSON.parse(raw) as WebWallet) : null
+      // Only a Ren wallet's own passkey signs a shop in: a Tempo Account here counts as none.
+      if (stored?.passkey?.credentialId && stored.via !== 'tempo') setWallet(stored)
     } catch {
       // No storage: no wallet on this browser.
     }

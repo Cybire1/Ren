@@ -11,7 +11,7 @@ import { DollarCardRow } from './dollar-card'
 import { KeysCard } from './keys'
 import { OtherDollarsCard } from './other-dollars'
 import { PrivateCard } from './private'
-import { isUnnamed, useWallet } from './provider'
+import { isTempoAccount, isUnnamed, useWallet } from './provider'
 import { TempoAccountCards } from './shared'
 import { ActionTile, Avatar, BalanceCard, EntryRow, isFresh } from './ui'
 
@@ -35,8 +35,11 @@ function dayOf(at: number) {
  * yet gets the first steps instead.
  */
 export function Home() {
-  const { profile, balance, activity, contacts, network } = useWallet()
+  const { profile, balance, activity, activityLoaded, activityUnread, contacts, network } =
+    useWallet()
   if (!profile) return null
+  // A Tempo Account is the wallet: what needs a Ren passkey (keys, backup, cards, a shop) stays off.
+  const ren = !isTempoAccount(profile)
   const empty = balance === 0n
   const firstRun = empty && activity.length === 0
   const now = new Date()
@@ -72,16 +75,22 @@ export function Home() {
           {hello}
           {profile.name ? null : <NameYourself />}
           <BalanceCard empty />
-          {/* Dollars someone sent privately are here even when the balance above is empty. */}
-          <PrivateCard />
-          <AllowanceCards />
-          <KeysCard />
-          {onTempo ? <TempoAccountCards /> : null}
-          {onTempo ? <DollarCardRow /> : null}
+          {ren ? (
+            <>
+              {/* Dollars someone sent privately are here even when the balance above is empty. */}
+              <PrivateCard />
+              <AllowanceCards />
+              <KeysCard />
+              {onTempo ? <TempoAccountCards /> : null}
+              {onTempo ? <DollarCardRow /> : null}
+            </>
+          ) : (
+            <TempoAccountCard />
+          )}
         </div>
         <div className="w-home-side">
           <FirstSteps />
-          <ShopCard />
+          {ren ? <ShopCard /> : null}
         </div>
       </div>
     )
@@ -132,17 +141,21 @@ export function Home() {
 
         {/* Cash out, where everyone sees it: one button, and the next screen asks where to (your
             accounts, or a new one starting with your own country). */}
-        {onTempo ? <CashOutRow /> : null}
-
-        <OtherDollarsCard />
-        <PrivateCard />
-        <AllowanceCards />
-        <KeysCard />
-        {onTempo ? <TempoAccountCards /> : null}
-        {/* Beside the keys (the Ren Card is one of them): a card number for anywhere online. */}
-        {onTempo ? <DollarCardRow /> : null}
-
-        <ShopCard />
+        {ren ? (
+          <>
+            {onTempo ? <CashOutRow /> : null}
+            <OtherDollarsCard />
+            <PrivateCard />
+            <AllowanceCards />
+            <KeysCard />
+            {onTempo ? <TempoAccountCards /> : null}
+            {/* Beside the keys (the Ren Card is one of them): a card number for anywhere online. */}
+            {onTempo ? <DollarCardRow /> : null}
+            <ShopCard />
+          </>
+        ) : (
+          <TempoAccountCard />
+        )}
 
         {empty ? (
           <Link href="/wallet/add" className="w-notice">
@@ -201,7 +214,13 @@ export function Home() {
             </Link>
           ) : null}
         </div>
-        {activity.length === 0 ? (
+        {activity.length === 0 && !activityLoaded ? (
+          <p className="w-quiet">
+            {activityUnread
+              ? 'Your payments didn’t load. Ren keeps trying.'
+              : 'Loading your payments…'}
+          </p>
+        ) : activity.length === 0 ? (
           <p className="w-quiet">Your payments show up here the moment they land.</p>
         ) : (
           <div className="w-entries" data-more={activity.length > 3 ? 'true' : undefined}>
@@ -210,6 +229,29 @@ export function Home() {
         )}
       </div>
     </div>
+  )
+}
+
+/**
+ * A wallet that is the person's Tempo Account (Sign in with Tempo): Tempo holds its keys, and Ren
+ * sends from it without asking up to the day's limit Tempo set for Ren.
+ */
+function TempoAccountCard() {
+  const { profile } = useWallet()
+  return (
+    <Link href="/wallet/profile" className="w-keyscard w-tempo-card">
+      <span className="w-keyscard-icon w-keyscard-icon-key">
+        <Icon name="bolt" size={20} />
+      </span>
+      <span className="w-keyscard-text">
+        <small>Your Tempo account</small>
+        <strong>{profile?.email || 'Signed in with Tempo'}</strong>
+        <span>Ren sends up to $50 a day without asking. More, and Tempo asks you.</span>
+      </span>
+      <span className="w-privcard-go w-keyscard-arrow" aria-hidden="true">
+        <Icon name="arrow" size={18} />
+      </span>
+    </Link>
   )
 }
 

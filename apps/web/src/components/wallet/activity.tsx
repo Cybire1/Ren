@@ -53,7 +53,7 @@ const dayLabel = (at: number) => {
  * history on every device.
  */
 export function Activity() {
-  const { activity, profile, rates } = useWallet()
+  const { activity, activityLoaded, activityUnread, profile, rates } = useWallet()
   const locked = activity.some((e) => e.locked)
   const [filter, setFilter] = useState<Filter>('all')
 
@@ -186,7 +186,16 @@ export function Activity() {
         ))}
       </div>
 
-      {groups.length === 0 ? (
+      {groups.length === 0 && activity.length === 0 && !activityLoaded ? (
+        activityUnread ? (
+          <div className="w-empty">
+            <strong>Your history didn’t load</strong>
+            <span>Ren keeps trying. Your money is where it was.</span>
+          </div>
+        ) : (
+          <div className="w-loading" aria-busy="true" />
+        )
+      ) : groups.length === 0 ? (
         <div className="w-empty">
           <strong>{activity.length === 0 ? 'Nothing here yet' : 'Nothing in this view'}</strong>
           <span>

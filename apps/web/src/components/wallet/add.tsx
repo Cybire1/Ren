@@ -6,7 +6,7 @@ import { Art, Icon } from '@/components/brand'
 import { chainName, onTempo } from '@/lib/chain'
 import { formatUsd } from '@/lib/wallet/money'
 import { ScreenHead } from './activity'
-import { useWallet } from './provider'
+import { isTempoAccount, useWallet } from './provider'
 
 type Stage =
   | { at: 'ready' }
@@ -16,8 +16,10 @@ type Stage =
 
 /** Money in. On the test network, Ren sends $5 of test dollars a day and pays every fee; on mainnet, dollars to your address. */
 export function AddMoney() {
-  const { network, addTestDollars } = useWallet()
+  const { network, addTestDollars, profile } = useWallet()
   const [stage, setStage] = useState<Stage>({ at: 'ready' })
+  // A Ren wallet can take dollars from the owner's Tempo account; a Tempo account is that account.
+  const fromTempo = onTempo && !isTempoAccount(profile)
 
   if (network !== 'testnet')
     return (
@@ -30,12 +32,15 @@ export function AddMoney() {
           </strong>
           <span>
             {onTempo
-              ? 'Card and bank top-ups are coming to Ren on Tempo. For now, send USDC from an exchange or another wallet.'
+              ? 'Card and bank top-ups are coming to Ren on Tempo. For now, send OUSD from another wallet or an exchange. Other dollars on Tempo show up too, ready to turn into OUSD.'
               : 'Pay by card or bank with Ramp Network, or send AUSD on Monad from an exchange or another wallet.'}
           </span>
         </div>
         {/* Ramp sells AUSD on Monad: there is no card or bank route on Tempo yet. */}
         {onTempo ? null : <CardOrBank />}
+        {fromTempo ? (
+          <FromTempoWallet onAdded={(balance) => setStage({ at: 'done', balance })} />
+        ) : null}
         {chainDeposits ? <FromAnotherChain /> : null}
         <Link href="/wallet/receive" className="pill pill-block" data-tone="ink">
           <span className="pill-label">Show my address</span>
@@ -117,9 +122,97 @@ export function AddMoney() {
             <Icon name="plus" size={18} />
           </span>
         </button>
+        {fromTempo ? (
+          <FromTempoWallet onAdded={(balance) => setStage({ at: 'done', balance })} />
+        ) : null}
         {chainDeposits ? <FromAnotherChain /> : null}
       </div>
     </div>
+  )
+}
+
+const TEMPO_AMOUNTS = [5_000_000n, 10_000_000n, 25_000_000n, 50_000_000n]
+
+/**
+ * Dollars from the owner's Tempo account into this Ren wallet (Sign in with Tempo,
+ * lib/wallet/tempo-id.ts): Tempo's window opens, they sign in with their email or a passkey and
+ * approve the amount, and it lands here in about a second.
+ */
+function FromTempoWallet({ onAdded }: { onAdded: (balance: bigint) => void }) {
+  const { network, profile, refresh, balance } = useWallet()
+  const [open, setOpen] = useState(false)
+  const [amount, setAmount] = useState(TEMPO_AMOUNTS[1] ?? 10_000_000n)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  if (!profile) return null
+
+  const add = async () => {
+    setBusy(true)
+    setProblem(null)
+    const tempo = await import('@/lib/wallet/tempo-id')
+    try {
+      await tempo.payWithTempo(network, {
+        to: profile.address,
+        amount,
+        note: 'To my Ren wallet',
+      })
+      await refresh()
+      onAdded((balance ?? 0n) + amount)
+    } catch (e) {
+      setProblem(tempo.tempoProblem(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!open)
+    return (
+      <button type="button" className="w-add-chain" onClick={() => setOpen(true)}>
+        <span>
+          <strong>From Tempo Wallet</strong>
+          <small>Your Tempo account, with your email or a passkey</small>
+        </span>
+        <Icon name="bolt" size={18} />
+      </button>
+    )
+
+  return (
+    <section className="w-add-tempo" aria-label="Add from Tempo Wallet">
+      <div className="w-add-tempo-head">
+        <strong>From Tempo Wallet</strong>
+        <small>Tempo asks you to approve this one payment</small>
+      </div>
+      <fieldset className="w-add-tempo-amounts">
+        <legend className="sr-only">How much</legend>
+        {TEMPO_AMOUNTS.map((a) => (
+          <button
+            key={a.toString()}
+            type="button"
+            aria-pressed={a === amount}
+            data-on={a === amount ? 'yes' : 'no'}
+            disabled={busy}
+            onClick={() => setAmount(a)}
+          >
+            ${(a / 1_000_000n).toString()}
+          </button>
+        ))}
+      </fieldset>
+      {problem ? <p className="form-error">{problem}</p> : null}
+      <button
+        type="button"
+        className="pill pill-block"
+        data-tone="coral"
+        disabled={busy}
+        onClick={() => void add()}
+      >
+        <span className="pill-label">
+          {busy ? 'Waiting for Tempo…' : `Add $${(amount / 1_000_000n).toString()} from Tempo`}
+        </span>
+        <span className="pill-cap">
+          {busy ? <span className="spinner" aria-hidden="true" /> : <Icon name="bolt" size={18} />}
+        </span>
+      </button>
+    </section>
   )
 }
 

@@ -1,8 +1,9 @@
 'use client'
 
-import { useState } from 'react'
-import { Icon, type IconName } from '@/components/brand'
+import { useCallback, useEffect, useState } from 'react'
+import { Art, Icon, type IconName } from '@/components/brand'
 import type { SignerView } from '@/lib/wallet/account'
+import { changeProblem } from '@/lib/wallet/signed'
 import '@/styles/backup.css'
 import { ScreenHead } from './activity'
 import { short, useWallet } from './provider'
@@ -46,10 +47,25 @@ const when = (iso: string) =>
  * the lost phone can't approve anything after that.
  */
 export function BackupScreen() {
-  const { profile, account, addBackup } = useWallet()
+  const { profile, account, addBackup, refreshAccount } = useWallet()
   const [place, setPlace] = useState(PLACES[0]?.label ?? 'Backup passkey')
   const [step, setStep] = useState<Step | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Tempo didn't answer when Ren read who controls the wallet: say so, with a way to ask again.
+  const [unread, setUnread] = useState(false)
+  const [reading, setReading] = useState(false)
+  const read = useCallback(async () => {
+    setReading(true)
+    const next = await refreshAccount().catch(() => null)
+    setUnread(!next)
+    setReading(false)
+  }, [refreshAccount])
+  const tempoSignIn = profile?.via === 'tempo'
+  useEffect(() => {
+    if (account || tempoSignIn) return
+    const t = setTimeout(() => void read(), 4_000)
+    return () => clearTimeout(t)
+  }, [account, tempoSignIn, read])
   if (!profile) return null
 
   const here = (profile.signer ?? profile.address).toLowerCase()
@@ -60,22 +76,46 @@ export function BackupScreen() {
     try {
       await addBackup(place, setStep)
     } catch (e) {
-      const message = e instanceof Error ? e.message : ''
-      setError(
-        /NotAllowed|cancel/i.test(message)
-          ? 'The passkey was cancelled. Nothing changed.'
-          : message || 'That didn’t work. Nothing changed.',
-      )
+      setError(changeProblem(e))
     } finally {
       setStep(null)
     }
   }
 
+  if (tempoSignIn)
+    return (
+      <div className="w-screen bk">
+        <ScreenHead title="Backup" />
+        <div className="w-empty w-empty-art">
+          <Art name="reni-peek" size={120} />
+          <strong>Your Tempo account keeps its own keys</strong>
+          <span>
+            A backup passkey is for a Ren wallet with its own passkey. Your Tempo account is
+            recovered through Tempo.
+          </span>
+        </div>
+      </div>
+    )
+
   if (account === null)
     return (
       <div className="w-screen bk">
         <ScreenHead title="Backup" />
-        <div className="w-loading" aria-busy="true" />
+        {unread && !reading ? (
+          <div className="w-empty w-empty-art">
+            <Art name="reni-oops" size={120} />
+            <strong>Your wallet didn’t open</strong>
+            <span>Tempo didn’t answer. Nothing changed. Try again in a moment.</span>
+            <button type="button" className="pill" data-tone="ink" onClick={() => void read()}>
+              <span className="pill-label">Try again</span>
+              <span className="pill-cap">
+                <Icon name="arrow" size={18} />
+              </span>
+            </button>
+          </div>
+        ) : (
+          <div className="w-loading" aria-busy="true" />
+        )}
       </div>
     )
 

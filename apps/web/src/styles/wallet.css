@@ -335,6 +335,14 @@
   font-weight: 600;
 }
 
+.w-balance-note {
+  position: relative;
+  margin: 0.35rem 0 0;
+  color: var(--on-teal);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
 .w-balance-hidden {
   font-size: 2.5rem;
   font-weight: 800;
@@ -823,6 +831,28 @@
 }
 
 .w-ways .shop-wallet {
+  margin-top: 0;
+}
+
+/* Sign in with Tempo, under Ren's own ways in. */
+.w-or {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.875rem 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.w-or::before,
+.w-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.w-tempo-id {
   margin-top: 0;
 }
 
@@ -5301,4 +5331,114 @@ button.w-add-chain {
 :root[data-theme="dark"] .w-balance .w-chip {
   background: #fde7ef;
   color: #1e1a1c;
+}
+
+/* A Tempo Account on a feature that needs a Ren passkey. */
+.w-passkey-only {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  max-width: 28rem;
+  margin: 2rem auto 0;
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  background: var(--surface);
+  animation: w-po-settle var(--dur-base, 240ms) var(--ease-out, ease-out) both;
+}
+
+.w-passkey-only h1 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.w-passkey-only p {
+  margin: 0;
+}
+
+.w-passkey-only .pill {
+  width: 100%;
+  margin-top: 0.25rem;
+}
+
+@keyframes w-po-settle {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .w-passkey-only {
+    animation-name: w-po-fade;
+  }
+  @keyframes w-po-fade {
+    from {
+      opacity: 0;
+    }
+  }
+}
+
+/* Add money from Tempo Wallet (components/wallet/add.tsx). */
+.w-add-tempo {
+  display: grid;
+  gap: 0.75rem;
+  justify-self: stretch;
+  width: 100%;
+  margin-top: 0.75rem;
+  text-align: left;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1.125rem;
+  background: var(--surface);
+  animation: w-po-settle var(--dur-base, 240ms) var(--ease-out, ease-out) both;
+}
+
+.w-add-tempo-head {
+  display: grid;
+  gap: 0.125rem;
+}
+
+.w-add-tempo-head small {
+  color: var(--muted);
+}
+
+.w-add-tempo-amounts {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+}
+
+.w-add-tempo-amounts button {
+  padding: 0.625rem 0;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  background: var(--sunken);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color var(--dur-fast, 160ms) var(--ease-out, ease-out),
+    border-color var(--dur-fast, 160ms) var(--ease-out, ease-out),
+    transform var(--dur-press, 80ms) var(--ease-out, ease-out);
+}
+
+.w-add-tempo-amounts button:active {
+  transform: scale(0.97);
+}
+
+.w-add-tempo-amounts button[data-on="yes"] {
+  border-color: var(--coral);
+  background: var(--coral-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .w-add-tempo {
+    animation-name: w-po-fade;
+  }
 }

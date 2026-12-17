@@ -243,27 +243,55 @@ export function WalletPay({
           params: [{ from: address, ...chargeCall(checkout) }],
         })) as string
         setStage({ name: 'working', wallet: name, step: 'pay' })
-        // Kova reads it from the chain; it lands in about a second.
-        let landed = false
-        for (let i = 0; i < 40 && !landed; i++) {
-          const response = await fetch(`/api/checkout/${checkout.id}/confirm`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ tx_hash: hash }),
-          })
-          const body = (await response.json().catch(() => ({}))) as { status?: string }
-          landed = response.ok && body.status === 'paid'
-          if (!landed) await new Promise((r) => setTimeout(r, 500))
-        }
-        if (!landed)
-          throw new Error(
-            'Your wallet sent it, but Ren hasn’t seen it land yet. This page updates when it does.',
-          )
+        await landed(hash)
       }
       paid(wallet, address)
     } catch (error) {
       onGuestPaying?.(false)
       setStage({ name: 'problem', message: explain(error) })
+    }
+  }
+
+  /** Waits until Ren has read the payment on Tempo; it lands in about a second. */
+  const landed = async (hash: string) => {
+    for (let i = 0; i < 40; i++) {
+      const response = await fetch(`/api/checkout/${checkout.id}/confirm`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ tx_hash: hash }),
+      })
+      const body = (await response.json().catch(() => ({}))) as { status?: string }
+      if (response.ok && body.status === 'paid') return
+      await new Promise((r) => setTimeout(r, 500))
+    }
+    throw new Error(
+      'Your wallet sent it, but Ren hasn’t seen it land yet. This page updates when it does.',
+    )
+  }
+
+  /**
+   * Pay with Tempo: the payer's Tempo Account pays this charge, with Ren's memo, in Tempo's own
+   * window (email and a code, or a passkey). Signed in to Ren with it already, it pays at once
+   * within Ren's daily allowance, and Ren pays the fee.
+   */
+  const payWithTempoAccount = async () => {
+    try {
+      setStage({ name: 'working', wallet: 'Tempo', step: 'sign' })
+      const { payWithTempo } = await import('@/lib/wallet/tempo-id')
+      const { hash, from } = await payWithTempo(testnet ? 'testnet' : 'mainnet', {
+        to: checkout.pay_to as `0x${string}`,
+        amount: BigInt(checkout.amount_base),
+        memo: checkout.memo as `0x${string}`,
+        note: checkout.order?.stall?.name ?? checkout.merchant_name,
+      })
+      setStage({ name: 'working', wallet: 'Tempo', step: 'pay' })
+      await landed(hash)
+      setStage({ name: 'paid' })
+      rememberPayer(from)
+      router.refresh()
+    } catch (error) {
+      const { tempoProblem } = await import('@/lib/wallet/tempo-id')
+      setStage({ name: 'problem', message: tempoProblem(error) })
     }
   }
 
@@ -373,11 +401,13 @@ export function WalletPay({
     <section className="manual wallet-pay" aria-live="polite">
       <h2>Or pay here, without the app</h2>
       <p>
-        {privyAppId
-          ? `Use your email or Google, or any ${chainName} wallet.`
-          : `Use any ${chainName} wallet.`}{' '}
         {onTempo
-          ? `With email or Google, Ren covers the fee. A browser wallet pays ${chainName}’s fee, under a cent, in the same ${checkout.token_symbol ?? 'dollars'}.`
+          ? `Use your Tempo account${privyAppId ? ', your email or Google,' : ''} or any ${chainName} wallet.`
+          : privyAppId
+            ? `Use your email or Google, or any ${chainName} wallet.`
+            : `Use any ${chainName} wallet.`}{' '}
+        {onTempo
+          ? `A browser wallet pays ${chainName}’s fee, under a cent, in the same ${checkout.token_symbol ?? 'dollars'}.`
           : `Ren covers the network fee, so you only need ${checkout.token_symbol ?? 'AUSD'}.`}
       </p>
       {privyAppId && privy !== 'off' ? (
@@ -468,6 +498,24 @@ export function WalletPay({
       ) : (
         <>
           {stage.name === 'problem' ? <p className="wallet-problem">{stage.message}</p> : null}
+          {onTempo ? (
+            <ul className="wallet-list">
+              <li>
+                <button type="button" onClick={() => void payWithTempoAccount()}>
+                  <span className="wallet-glyph wallet-glyph-coral">
+                    <Icon name="bolt" size={16} />
+                  </span>
+                  <span>
+                    Pay with Tempo
+                    <small className="wallet-sub">
+                      Your Tempo account, with your email or a passkey
+                    </small>
+                  </span>
+                  <Icon name="arrow" size={18} />
+                </button>
+              </li>
+            </ul>
+          ) : null}
           {privyAppId ? (
             <ul className="wallet-list">
               <li>

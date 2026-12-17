@@ -23,7 +23,14 @@ import { sessionCovers } from '@/lib/wallet/session'
 import { useGiverName } from './allowance'
 import { Home } from './home'
 import { PrivateScreen } from './private'
-import { type Contact, isUnnamed, short, useWallet } from './provider'
+import {
+  type Contact,
+  isTempoAccount,
+  isUnnamed,
+  short,
+  TEMPO_APPROVES,
+  useWallet,
+} from './provider'
 import { Fact, Fit, SlideToSend, wait } from './sheet'
 import { Avatar, Keypad } from './ui'
 
@@ -64,7 +71,9 @@ export function SendSheet({ to, privately = false }: { to?: string; privately?: 
   const [secret, setSecret] = useState(privately)
   // From an allowance someone gave this wallet (components/wallet/allowance.tsx), or your balance.
   const [from, setFrom] = useState<string | null>(privately ? null : params.get('from'))
-  const allowances = keys.held.filter((h) => h.live && h.remaining > 0n)
+  // A Tempo account pays from its own balance only: allowances and private sends need Ren's keys.
+  const tempo = isTempoAccount(profile)
+  const allowances = tempo ? [] : keys.held.filter((h) => h.live && h.remaining > 0n)
   const allowance = from ? allowances.find((h) => h.id === from) : undefined
 
   const asked = params.get('amount')
@@ -289,7 +298,7 @@ export function SendSheet({ to, privately = false }: { to?: string; privately?: 
                     ))}
                   </div>
                 ) : null}
-                {privacy.zone && !allowance ? (
+                {privacy.zone && !allowance && !tempo ? (
                   <button
                     type="button"
                     role="switch"
@@ -438,7 +447,11 @@ export function SendSheet({ to, privately = false }: { to?: string; privately?: 
                   <p className="w-sheet-problem" role="alert">
                     <Icon name="info" size={18} />
                     {problem}
-                    {/went through/i.test(problem) ? '' : ' Your money hasn’t moved.'}
+                    {/went through|hasn’t moved|nothing (moved|left|was paid|changed)/i.test(
+                      problem,
+                    )
+                      ? ''
+                      : ' Your money hasn’t moved.'}
                   </p>
                 ) : null}
                 {over ? (
@@ -459,9 +472,11 @@ export function SendSheet({ to, privately = false }: { to?: string; privately?: 
                   onSend={() => void go()}
                 />
                 <p className="w-fine w-center">
-                  {quick
-                    ? 'Your wallet is open, so this one needs no passkey.'
-                    : `Your passkey approves it. Payments on ${chainName} can’t be undone.`}
+                  {tempo
+                    ? `${TEMPO_APPROVES} Payments on ${chainName} can’t be undone.`
+                    : quick
+                      ? 'Your wallet is open, so this one needs no passkey.'
+                      : `Your passkey approves it. Payments on ${chainName} can’t be undone.`}
                 </p>
               </div>
             ) : null}
