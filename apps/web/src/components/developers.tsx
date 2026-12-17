@@ -31,7 +31,7 @@ export function Quickstart({ apiUrl }: { apiUrl: string }) {
   body: JSON.stringify({ amount: '12.50', reference: 'Order 1042' }),
 })
 const charge = await res.json()
-// Show charge.id as a QR of https://<your-kova-web>/pay/<id>`,
+// Show charge.pay_url as a link or a QR code. An AI agent pays charge.mpp_url over MPP.`,
     'Verify a webhook': `import { createHmac, timingSafeEqual } from 'node:crypto'
 
 // header: Kova-Signature: t=1790208020,v1=9e56…

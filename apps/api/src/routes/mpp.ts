@@ -5,6 +5,7 @@ import { Hono } from 'hono'
 import { Mppx, tempo } from 'mppx/server'
 import { type Address, getAddress, type Hex, type TransactionReceipt } from 'viem'
 import { feePayerAccount, network, onTempo, publicClient, settlementToken } from '../chain.js'
+import { config } from '../config.js'
 import { db } from '../db.js'
 import { KovaError, notFound } from '../errors.js'
 import { decodeId } from '../ids.js'
@@ -16,13 +17,16 @@ import { settleVerified } from '../services/settle.js'
  * Any AI agent can pay a Ren shop over MPP (the Machine Payments Protocol): not only agents with a
  * Ren key, but any MPP client, such as Tempo's wallet CLI (`tempo request`) or AgentCash.
  *
- *   GET or POST /v1/mpp/charges/:id
+ *   GET or POST /v1/mpp/charges/:id     (and https://renpay.app/mpp/charges/:id, which forwards here)
  *
  * The first call answers 402 with a challenge for exactly the charge's amount to the shop's
  * address; the agent pays and calls again with its credential; Ren (which pays the fee, so the agent
  * needs only dollars) checks it, settles the charge, and the till turns to paid. MPP binds the
  * payment to its challenge rather than to the charge's memo, so Ren settles the charge itself, once.
  */
+
+/** The hostname agents pay at (renpay.app), as MPP asks: not a name. */
+export const mppRealm = config.MPP_REALM ?? new URL(config.KOVA_PUBLIC_WEB_URL).hostname
 
 function makeServer() {
   return Mppx.create({
@@ -35,7 +39,7 @@ function makeServer() {
         store: mppStore('mpp:'),
       }),
     ],
-    realm: 'Ren',
+    realm: mppRealm,
     secretKey: keysSubkey('mpp-challenge').toString('hex'),
   })
 }

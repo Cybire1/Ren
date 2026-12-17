@@ -165,6 +165,10 @@ export interface PaymentIntent {
   expires_at: string
   created_at: string
   paid_at: string | null
+  /** Where a person pays it. */
+  pay_url?: string
+  /** Where an AI agent pays it over MPP (Tempo only). */
+  mpp_url?: string | null
   /** The terminal that took it, when a paired phone did. */
   terminal?: { id: string; name: string } | null
   /** What was bought, when it came from a stall or a till sale. */

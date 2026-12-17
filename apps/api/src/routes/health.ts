@@ -13,6 +13,7 @@ import {
 } from '../chain.js'
 import { db } from '../db.js'
 import { indexedThrough } from '../workers/watcher.js'
+import { mppRealm } from './mpp.js'
 
 /**
  * Liveness plus what a payment needs: the database, the chain, and a fee payer with money for
@@ -26,6 +27,8 @@ export const healthRoutes = new Hono().get('/', async (c) => {
     chain_id: network.chainId,
     settlement_token: { symbol: settlementToken.symbol, address: settlementToken.address },
     relayer: feePayerAddress ?? null,
+    /** The realm of Ren's MPP challenges, when agents can pay Ren charges over MPP here. */
+    mpp_realm: onTempo && feePayerAddress ? mppRealm : null,
   }
 
   const [database, head, indexed] = await Promise.allSettled([

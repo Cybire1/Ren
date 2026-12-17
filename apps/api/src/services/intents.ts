@@ -1,7 +1,7 @@
 import { schema, uuidv7 } from '@kova/db'
 import { encodeMemo, formatAmount, parseAmount } from '@kova/tempo'
 import { and, eq, lt } from 'drizzle-orm'
-import { tokenFor } from '../chain.js'
+import { onTempo, tokenFor } from '../chain.js'
 import { config } from '../config.js'
 import { db } from '../db.js'
 import { KovaError, notFound } from '../errors.js'
@@ -112,8 +112,9 @@ export async function expireStaleIntents(): Promise<number> {
 
 /** The public representation. Internal UUIDs never leave the API. */
 export function serializeIntent(intent: PaymentIntent) {
+  const id = encodeId('paymentIntent', intent.id)
   return {
-    id: encodeId('paymentIntent', intent.id),
+    id,
     object: 'payment_intent',
     amount: formatAmount(intent.amount),
     currency: intent.currency,
@@ -128,5 +129,9 @@ export function serializeIntent(intent: PaymentIntent) {
     expires_at: intent.expiresAt.toISOString(),
     paid_at: intent.paidAt?.toISOString() ?? null,
     created_at: intent.createdAt.toISOString(),
+    /** Where a person pays it: show it as a link or a QR code. */
+    pay_url: `${config.KOVA_PUBLIC_WEB_URL}/pay/${id}`,
+    /** Where any MPP client (an AI agent) pays it; Ren pays the network fee. Tempo only. */
+    mpp_url: onTempo ? `${config.KOVA_PUBLIC_WEB_URL}/mpp/charges/${id}` : null,
   }
 }

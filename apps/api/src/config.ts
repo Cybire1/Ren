@@ -18,6 +18,12 @@ const schema = z.object({
   /** Ren's site: shown as the sponsor of the fees Ren pays, and used in links the API writes. */
   KOVA_PUBLIC_WEB_URL: z.string().url().default('https://renpay.app'),
   /**
+   * The realm of Ren's MPP challenges: the hostname agents pay at, without a port (MPP asks for
+   * the public hostname; it's also the server half of each payment's attribution memo). Defaults
+   * to the hostname of KOVA_PUBLIC_WEB_URL, which forwards /mpp/charges/:id to this API.
+   */
+  MPP_REALM: z.string().min(1).optional(),
+  /**
    * Kova's fee payer. On Tempo it co-signs the fee half of payments people sign (it never signs a
    * payment); on Monad it submits the authorizations people sign and pays the MON gas. Either way
    * it never holds anyone's money but spends on every payment: in production it belongs in a
