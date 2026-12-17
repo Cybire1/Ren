@@ -180,7 +180,7 @@ export function CardLink({
             Tempo lets it draw
           </Txt>
           <Txt weight="bold" size={12}>
-            {remaining === null ? '—' : formatUsd(remaining)} more today
+            {remaining === null ? '…' : formatUsd(remaining)} more today
           </Txt>
         </View>
         <View style={styles.blocks}>

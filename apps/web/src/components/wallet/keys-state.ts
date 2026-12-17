@@ -109,6 +109,11 @@ export interface KeysValue {
   approvals: KeyPaymentView[]
   connect: { api_url: string; mcp_url: string } | null
   signIn: () => Promise<void>
+  /**
+   * Signs in on its own, once per wallet: screens call it on open. After a cancelled or failed
+   * try it does nothing, so the passkey never asks again by itself; the screen offers a button.
+   */
+  signInOnce: () => Promise<void>
   refresh: () => Promise<void>
   /** Makes an agent's key, puts it on-chain with the passkey, and switches it on: the token is shown once. */
   createAgent: (input: AgentInput) => Promise<{ key: KeyView; token: string; ms: number }>
@@ -121,8 +126,12 @@ export interface KeysValue {
   newToken: (key: KeyView) => Promise<string>
   payments: (key: KeyView) => Promise<KeyPaymentView[]>
   answer: (payment: KeyPaymentView, decision: 'approve' | 'decline') => Promise<KeyPaymentView>
-  /** For the allowance link's page: sign in as the person accepting it. */
+  /** This wallet's signed-in token for Ren's API (keys, the card, cash-outs, shared wallets),
+   * signing in with the passkey if it must. */
   token: () => Promise<string>
+  /** The token when this tab is already signed in, else null: never asks for the passkey, so a
+   * screen that opens by itself (Home) can show what's private only once the wallet signed in. */
+  tokenIfOpen: () => string | null
   /** Puts a key Ren made on Tempo with its terms, signed by the passkey; Ren pays the fee. */
   authorizeOnChain: (authorization: Authorization) => Promise<Hex>
   /** Revokes a key on Tempo for good, signed by the passkey; Ren pays the fee. */
@@ -215,9 +224,11 @@ export function useKeys({
   const [connect, setConnect] = useState<KeysValue['connect']>(null)
   const session = useRef<{ token: string; expires: number } | null>(null)
   const [held, setHeld] = useState<HeldAllowance[]>([])
+  const autoTried = useRef(false)
 
   // A new wallet in this tab starts signed out of its keys, unless this tab already signed it in.
   useEffect(() => {
+    autoTried.current = false
     setGiven([])
     setReceived([])
     setApprovals([])
@@ -326,6 +337,14 @@ export function useKeys({
     }
   }, [address, unlock, unlockKey])
 
+  const tokenIfOpen = useCallback(
+    (): string | null =>
+      session.current && session.current.expires > Date.now() + 60_000
+        ? session.current.token
+        : null,
+    [],
+  )
+
   const authed = useCallback(
     async <T>(path: string, init: { method?: 'GET' | 'POST'; body?: unknown } = {}): Promise<T> => {
       try {
@@ -369,6 +388,12 @@ export function useKeys({
     await token()
     await refresh()
   }, [refresh, token])
+
+  const signInOnce = useCallback(async () => {
+    if (autoTried.current) return
+    autoTried.current = true
+    await signIn()
+  }, [signIn])
 
   /** The wallet's own key puts a key on-chain with its terms, through Ren's relay. */
   const authorizeOnChain = useCallback(
@@ -660,6 +685,7 @@ export function useKeys({
       approvals,
       connect,
       signIn,
+      signInOnce,
       refresh,
       createAgent,
       createAllowance,
@@ -671,6 +697,7 @@ export function useKeys({
       payments,
       answer,
       token,
+      tokenIfOpen,
       authorizeOnChain,
       revokeOnChain,
     }),
@@ -692,10 +719,12 @@ export function useKeys({
       refresh,
       remove,
       signIn,
+      signInOnce,
       spend,
       status,
       switchOn,
       token,
+      tokenIfOpen,
       unfreeze,
     ],
   )

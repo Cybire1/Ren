@@ -33,7 +33,15 @@ async function pass(request: Request, method: 'GET' | 'POST' | 'DELETE', segment
   try {
     const body =
       method === 'GET' ? undefined : JSON.stringify(await request.json().catch(() => ({})))
-    return Response.json(await kovaPublic(`/v1/${path}`, { method, ...(body ? { body } : {}) }))
+    // The wallet's sign-in token, for the reads that are its own (saved accounts, cash-outs).
+    const authorization = request.headers.get('authorization')
+    return Response.json(
+      await kovaPublic(`/v1/${path}`, {
+        method,
+        ...(body ? { body } : {}),
+        ...(authorization ? { headers: { authorization } } : {}),
+      }),
+    )
   } catch (error) {
     if (error instanceof ApiError)
       return Response.json(

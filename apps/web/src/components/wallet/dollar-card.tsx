@@ -52,7 +52,7 @@ const BLOCKS = 10
 type View = 'home' | 'check' | 'top-up' | 'withdraw' | 'details' | 'delete'
 
 export function DollarCardScreen() {
-  const { profile } = useWallet()
+  const { profile, keys } = useWallet()
   const address = profile?.address
   const [data, setData] = useState<DollarCard | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -68,12 +68,13 @@ export function DollarCardScreen() {
   const load = useCallback(async () => {
     if (!address) return
     try {
-      setData(await getDollarCard(address))
+      // The card's details are the wallet's own: read with its sign-in (the passkey, once a tab).
+      setData(await getDollarCard(address, await keys.token()))
       setProblem(null)
     } catch (e) {
       setProblem(e instanceof Error ? e.message : 'Ren didn’t answer. Try again.')
     }
-  }, [address])
+  }, [address, keys.token])
   useEffect(() => {
     void load()
   }, [load])
@@ -215,15 +216,18 @@ export function DollarCardScreen() {
 
 /** Home's way in: the card and where it stands, in the row style of Home's other cards. */
 export function DollarCardRow() {
-  const { profile } = useWallet()
+  const { profile, keys } = useWallet()
   const address = profile?.address
   const [card, setCard] = useState<DollarCard | null>(null)
+  // Home never asks for the passkey: the card's state shows once this tab has signed in.
+  const signedIn = keys.status === 'ready'
   useEffect(() => {
-    if (!address) return
-    void getDollarCard(address)
+    const token = signedIn ? keys.tokenIfOpen() : null
+    if (!address || !token) return setCard(null)
+    void getDollarCard(address, token)
       .then(setCard)
       .catch(() => setCard(null))
-  }, [address])
+  }, [address, signedIn, keys.tokenIfOpen])
   const line = card?.card
     ? card.card.frozen
       ? `•••• ${card.card.last_four} · Frozen`
@@ -1054,7 +1058,7 @@ function CardHome({
   const today = BigInt(data.topups?.today ?? '0')
   const left = BigInt(data.topups?.left ?? data.daily_topup)
   const used = cap > 0n ? Number((today * BigInt(BLOCKS)) / cap) : 0
-  const balance = card.balance === null ? '—' : formatUsd(BigInt(card.balance))
+  const balance = card.balance === null ? 'Unavailable' : formatUsd(BigInt(card.balance))
 
   const freeze = async (frozen: boolean) => {
     if (!profile) return
@@ -1358,7 +1362,7 @@ function CardLink({ data, onChange }: { data: DollarCard; onChange: (d: DollarCa
       <div className="dcd-link-meter">
         <p>
           <span>Tempo lets it draw</span>
-          <strong>{remaining === null ? '—' : formatUsd(remaining)} more today</strong>
+          <strong>{remaining === null ? '…' : formatUsd(remaining)} more today</strong>
         </p>
         <div className="dcd-blocks">
           {Array.from({ length: BLOCKS }, (_, i) => (
@@ -1624,7 +1628,7 @@ function TopUp({
         <p className="dcd-from">
           <span>From your Ren balance</span>
           <strong data-over={short ? 'yes' : 'no'}>
-            {balance === null ? '—' : formatUsd(balance)}
+            {balance === null ? '…' : formatUsd(balance)}
           </strong>
         </p>
         <p className="dcd-from dcd-fee">
@@ -1749,7 +1753,7 @@ function Withdraw({
         </label>
         <p className="dcd-from">
           <span>On your card</span>
-          <strong data-over={tooMuch ? 'yes' : 'no'}>{all === null ? '—' : formatUsd(all)}</strong>
+          <strong data-over={tooMuch ? 'yes' : 'no'}>{all === null ? '…' : formatUsd(all)}</strong>
           {all !== null && all >= 1_000_000n ? (
             <button
               type="button"

@@ -154,8 +154,12 @@ const filled = (d: DollarCard): DollarCard => ({
   daily_topup: d.daily_topup ?? DEFAULT_DAILY_TOPUP,
 })
 
-export const getDollarCard = (address: string) =>
-  fetch(`${base(address)}/dollar-card`, { cache: 'no-store' })
+/** The card and its holder's details: read with the wallet's sign-in token (useKeys().token). */
+export const getDollarCard = (address: string, token: string) =>
+  fetch(`${base(address)}/dollar-card`, {
+    cache: 'no-store',
+    headers: { authorization: `Bearer ${token}` },
+  })
     .then(read<DollarCard>)
     .then(filled)
 

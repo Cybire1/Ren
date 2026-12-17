@@ -28,7 +28,7 @@ export default function NewAllowanceScreen() {
   const [made, setMade] = useState<{ id: string; link: string } | null>(null)
 
   useEffect(() => {
-    if (keys.status === 'signed-out') void keys.signIn().catch(() => {})
+    if (keys.status === 'signed-out') void keys.signInOnce().catch(() => {})
   }, [keys])
 
   const setupProblem = !label.trim() ? 'Say who it’s for' : !amountOk(limit) ? 'Set how much' : null

@@ -32,7 +32,7 @@ export default function LinkCardScreen() {
   const [problem, setProblem] = useState<string | null>(null)
 
   useEffect(() => {
-    if (keys.status === 'signed-out') void keys.signIn().catch(() => {})
+    if (keys.status === 'signed-out') void keys.signInOnce().catch(() => {})
   }, [keys])
 
   const tap = async () => {

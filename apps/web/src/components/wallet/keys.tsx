@@ -7,6 +7,7 @@ import { type Address, getAddress, isAddress } from 'viem'
 import { Art, Icon, type IconName } from '@/components/brand'
 import { chainName, explorerAddressUrl } from '@/lib/chain'
 import { sessionCovers } from '@/lib/wallet/session'
+import { moveProblem } from '@/lib/wallet/signed'
 import { ScreenHead } from './activity'
 import type { KeyPaymentView, KeyView } from './keys-state'
 import { short, useWallet } from './provider'
@@ -117,20 +118,43 @@ export function KeysCard() {
 
 // ── The list ────────────────────────────────────────────────────────────────────────────────
 
-export function KeysScreen() {
-  const { keys, profile } = useWallet()
+/** Signed out of the keys: one tap opens them with the passkey. */
+function KeysLocked() {
+  const { keys } = useWallet()
   const [problem, setProblem] = useState<string | null>(null)
-  if (!profile) return null
-
   const signIn = async () => {
     setProblem(null)
     try {
       await keys.signIn()
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'It didn’t open.'
-      if (!/cancel/i.test(message)) setProblem(message)
+      setProblem(moveProblem(error, 'Your keys didn’t open. Try again.'))
     }
   }
+  return (
+    <div className="w-keys-locked">
+      <button
+        type="button"
+        className="pill pill-block"
+        data-tone="ink"
+        disabled={keys.status === 'signing-in'}
+        onClick={() => void signIn()}
+      >
+        <span className="pill-label">
+          {keys.status === 'signing-in' ? 'Opening…' : 'Show your keys'}
+        </span>
+        <span className="pill-cap">
+          <Icon name="face" size={18} />
+        </span>
+      </button>
+      <p className="w-fine w-center">Your passkey signs you in. It moves no money.</p>
+      {problem ? <p className="form-error">{problem}</p> : null}
+    </div>
+  )
+}
+
+export function KeysScreen() {
+  const { keys, profile } = useWallet()
+  if (!profile) return null
 
   const live = keys.given.filter((k) => k.status !== 'revoked')
   const removed = keys.given.filter((k) => k.status === 'revoked')
@@ -157,24 +181,7 @@ export function KeysScreen() {
           Keys aren’t switched on for this site yet.
         </p>
       ) : keys.status !== 'ready' ? (
-        <div className="w-keys-locked">
-          <button
-            type="button"
-            className="pill pill-block"
-            data-tone="ink"
-            disabled={keys.status === 'signing-in'}
-            onClick={() => void signIn()}
-          >
-            <span className="pill-label">
-              {keys.status === 'signing-in' ? 'Opening…' : 'Show your keys'}
-            </span>
-            <span className="pill-cap">
-              <Icon name="face" size={18} />
-            </span>
-          </button>
-          <p className="w-fine w-center">Your passkey signs you in. It moves no money.</p>
-          {problem ? <p className="form-error">{problem}</p> : null}
-        </div>
+        <KeysLocked />
       ) : (
         <>
           {keys.approvals.length ? (
@@ -368,8 +375,7 @@ function Ask({ payment }: { payment: KeyPaymentView }) {
       const answered = await keys.answer(payment, decision)
       if (answered.status === 'failed') setProblem(answered.reason ?? 'It didn’t go through.')
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'It didn’t go through.'
-      if (!/cancel/i.test(message)) setProblem(message)
+      setProblem(moveProblem(error, 'It didn’t go through. Nothing changed.'))
     } finally {
       setBusy(null)
     }
@@ -428,13 +434,14 @@ export function KeyScreen({ id }: { id: string }) {
   const key = keys.given.find((k) => k.id === id) ?? keys.received.find((k) => k.id === id)
   const mine = Boolean(key && profile && key.owner.toLowerCase() === profile.address.toLowerCase())
   const [payments, setPayments] = useState<KeyPaymentView[] | null>(null)
+  const [paymentsFailed, setPaymentsFailed] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [token, setToken] = useState<string | null>(null)
   const [confirmRemove, setConfirmRemove] = useState(false)
 
   useEffect(() => {
-    if (keys.status === 'signed-out') void keys.signIn().catch(() => {})
+    if (keys.status === 'signed-out') void keys.signInOnce().catch(() => {})
   }, [keys])
 
   useEffect(() => {
@@ -443,8 +450,12 @@ export function KeyScreen({ id }: { id: string }) {
     const load = () =>
       void keys
         .payments(key)
-        .then((rows) => live && setPayments(rows))
-        .catch(() => {})
+        .then((rows) => {
+          if (!live) return
+          setPayments(rows)
+          setPaymentsFailed(false)
+        })
+        .catch(() => live && setPaymentsFailed(true))
     load()
     const timer = setInterval(load, 8000)
     return () => {
@@ -460,8 +471,15 @@ export function KeyScreen({ id }: { id: string }) {
         <ScreenHead title="Key" back="/wallet/keys" />
         <div className="w-empty w-empty-art">
           <Art name="reni-peek" size={120} className="w-bob" />
-          <strong>{keys.status === 'ready' ? 'No such key' : 'Opening your keys…'}</strong>
+          <strong>
+            {keys.status === 'ready'
+              ? 'No such key'
+              : keys.status === 'signing-in'
+                ? 'Opening your keys…'
+                : 'Sign in to see this key'}
+          </strong>
         </div>
+        {keys.status === 'signed-out' ? <KeysLocked /> : null}
       </div>
     )
 
@@ -471,8 +489,7 @@ export function KeyScreen({ id }: { id: string }) {
     try {
       await run()
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'It didn’t go through.'
-      if (!/cancel/i.test(message)) setProblem(message)
+      setProblem(moveProblem(error, 'It didn’t go through. Nothing changed.'))
     } finally {
       setBusy(null)
     }
@@ -748,7 +765,9 @@ export function KeyScreen({ id }: { id: string }) {
       {mine && key.kind === 'agent' ? (
         <>
           <h2 className="w-section">What it paid</h2>
-          {payments === null ? (
+          {payments === null && paymentsFailed ? (
+            <p className="w-quiet">Its payments didn’t load. Ren keeps trying.</p>
+          ) : payments === null ? (
             <p className="w-quiet">Loading…</p>
           ) : payments.length === 0 ? (
             <div className="w-empty w-empty-art">
@@ -946,7 +965,7 @@ export function AgentSheet() {
   const [made, setMade] = useState<{ id: string; token: string; ms: number } | null>(null)
 
   useEffect(() => {
-    if (keys.status === 'signed-out') void keys.signIn().catch(() => {})
+    if (keys.status === 'signed-out') void keys.signInOnce().catch(() => {})
   }, [keys])
 
   const payees = useMemo(() => {
@@ -987,8 +1006,7 @@ export function AgentSheet() {
       setMade({ id: result.key.id, token: result.token, ms: result.ms })
       setStep('done')
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'It didn’t go through.'
-      if (!/cancel/i.test(message)) setProblem(message)
+      setProblem(moveProblem(error, 'It didn’t go through. Nothing changed.'))
     } finally {
       setBusy(false)
     }
@@ -1240,7 +1258,7 @@ export function AllowanceSheet() {
   const [made, setMade] = useState<{ id: string; link: string } | null>(null)
 
   useEffect(() => {
-    if (keys.status === 'signed-out') void keys.signIn().catch(() => {})
+    if (keys.status === 'signed-out') void keys.signInOnce().catch(() => {})
   }, [keys])
 
   const setupProblem = !label.trim() ? 'Say who it’s for' : !amountOk(limit) ? 'Set how much' : null
@@ -1252,8 +1270,7 @@ export function AllowanceSheet() {
       setMade({ id: result.key.id, link: result.link })
       setStep('done')
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'It didn’t go through.'
-      if (!/cancel/i.test(message)) setProblem(message)
+      setProblem(moveProblem(error, 'It didn’t go through. Nothing changed.'))
     } finally {
       setBusy(false)
     }

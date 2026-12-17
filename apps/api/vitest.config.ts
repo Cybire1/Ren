@@ -19,6 +19,11 @@ export default defineConfig({
       '**/node_modules/**',
     ],
     environment: 'node',
+    // Signing a wallet in (services/wallet-auth.ts) needs the keys master key. Tests that sign in
+    // get a fixed one when none is set, as in CI; it seals nothing outside the test database.
+    env: {
+      KOVA_KEYS_MASTER_KEY: process.env.KOVA_KEYS_MASTER_KEY ?? '7e57'.repeat(16),
+    },
     testTimeout: 120_000,
     hookTimeout: 120_000,
     fileParallelism: false,

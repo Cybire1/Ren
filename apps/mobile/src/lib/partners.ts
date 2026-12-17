@@ -1,5 +1,6 @@
 import type { Address, Hex } from 'viem'
 import { apiUrl } from './config'
+import { UNREACHABLE } from './problem'
 
 /**
  * The dollar card: the part of Ren that runs through a card issuer. Reads are plain; every change
@@ -141,11 +142,13 @@ export interface CardCheck {
   }
 }
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
+async function call<T>(path: string, body?: unknown, token?: string): Promise<T> {
   const response = await fetch(
     `${apiUrl}/v1/wallets/${path}`,
     body === undefined
-      ? undefined
+      ? token
+        ? { headers: { authorization: `Bearer ${token}` } }
+        : undefined
       : {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -153,8 +156,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
         },
   )
   const json = (await response.json().catch(() => ({}))) as { error?: { message?: string } }
-  if (!response.ok)
-    throw new Error(json.error?.message ?? `Ren is unreachable (${response.status})`)
+  if (!response.ok) throw new Error(json.error?.message ?? UNREACHABLE)
   return json as T
 }
 
@@ -163,8 +165,8 @@ const DEFAULT_DAILY_TOPUP = '100000000'
 
 /** The card, with the daily cap always filled in: an older server leaves it out, and the screens do
  * arithmetic on it. */
-export const getDollarCard = (address: Address) =>
-  call<DollarCard>(`${address}/dollar-card`).then((d) => ({
+export const getDollarCard = (address: Address, token: string) =>
+  call<DollarCard>(`${address}/dollar-card`, undefined, token).then((d) => ({
     ...d,
     daily_topup: d.daily_topup ?? DEFAULT_DAILY_TOPUP,
   }))

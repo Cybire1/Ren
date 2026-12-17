@@ -1,6 +1,7 @@
 import { router } from 'expo-router'
 import { useState } from 'react'
 import { type ColorValue, ScrollView, StyleSheet, View } from 'react-native'
+import { plainProblem } from '@/lib/problem'
 import { colors } from '@/lib/theme'
 import { useWallet } from '@/lib/wallet'
 import { Reni } from '@/ui/art'
@@ -35,8 +36,7 @@ export default function KeysScreen() {
     try {
       await keys.signIn()
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'It didn’t open.'
-      if (!/cancel/i.test(message)) setProblem(message)
+      setProblem(plainProblem(error, 'Your keys didn’t open. Try again.'))
     }
   }
   const live = keys.given.filter((k) => k.status !== 'revoked')
@@ -49,7 +49,7 @@ export default function KeysScreen() {
 
         {keys.status === 'unavailable' ? (
           <Txt color={colors.danger} style={{ marginTop: 14 }}>
-            Keys aren’t switched on for this server yet.
+            Keys aren’t switched on in Ren yet.
           </Txt>
         ) : keys.status !== 'ready' ? (
           <View style={{ marginTop: 16, gap: 8 }}>

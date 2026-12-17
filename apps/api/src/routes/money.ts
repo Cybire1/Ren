@@ -23,6 +23,7 @@ import {
   withdraw,
 } from '../services/dollar-card.js'
 import { requestAccess, requireWalletSignature } from '../services/money.js'
+import { requireWallet } from '../services/wallet-auth.js'
 
 /**
  * The dollar card (services/dollar-card.ts).
@@ -149,7 +150,11 @@ export const moneyRoutes = new Hono()
     await requestAccess(wallet, b.feature)
     return c.json({ object: 'access_request', feature: b.feature, requested: true })
   })
-  .get('/wallets/:address/dollar-card', async (c) => c.json(await dollarCardFor(walletAddress(c))))
+  // The holder's name, the card's number, balance and purchases are the wallet's own: reading them
+  // takes the wallet's sign-in, as its keys do.
+  .get('/wallets/:address/dollar-card', async (c) =>
+    c.json(await dollarCardFor(requireWallet(c, walletAddress(c)))),
+  )
   .post('/wallets/:address/dollar-card/check', async (c) => {
     const wallet = walletAddress(c)
     const b = await body(c, checkBody, '{ your details, document, signed_at, signature }')

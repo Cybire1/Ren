@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import type { Address } from 'viem'
 import { type DollarCard, getDollarCard, requestAccess } from '@/lib/partners'
+import { plainProblem } from '@/lib/problem'
 import { colors } from '@/lib/theme'
 import { useWallet } from '@/lib/wallet'
 import type { ReniPose } from './art'
@@ -17,8 +18,7 @@ import { Stage } from './Stage'
  * waits on a partner), and the ways into Cash out and the dollar card from Home and the Card tab.
  */
 
-export const problemOf = (e: unknown) =>
-  e instanceof Error ? e.message : 'Something went wrong. Try again.'
+export const problemOf = (e: unknown) => plainProblem(e) ?? 'Cancelled. Nothing changed.'
 
 export function useMoney<T>(
   load: (address: Address) => Promise<T>,
@@ -37,6 +37,37 @@ export function useMoney<T>(
       setProblem(problemOf(e))
     }
   }, [address, load])
+  useEffect(() => {
+    if (loadOnMount) void reload()
+  }, [loadOnMount, reload])
+  return { data, setData, problem, reload }
+}
+
+/**
+ * The dollar card, read with the wallet's sign-in: its number, balance and holder are the wallet's
+ * own. `reload()` may ask for Face ID (a screen opening, a Try again); `reload(false)` uses the
+ * sign-in already open and does nothing without one, so a refresh never asks, and Face ID's own
+ * trip out of the app and back can't ask again.
+ */
+export function useDollarCard({ loadOnMount = true }: { loadOnMount?: boolean } = {}) {
+  const { profile, keys } = useWallet()
+  const [data, setData] = useState<DollarCard | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const address = profile?.address
+  const reload = useCallback(
+    async (ask = true) => {
+      if (!address) return
+      try {
+        const token = ask ? await keys.token() : keys.tokenIfOpen()
+        if (!token) return
+        setData(await getDollarCard(address, token))
+        setProblem(null)
+      } catch (e) {
+        setProblem(problemOf(e))
+      }
+    },
+    [address, keys.token, keys.tokenIfOpen],
+  )
   useEffect(() => {
     if (loadOnMount) void reload()
   }, [loadOnMount, reload])
@@ -146,17 +177,20 @@ export function SandboxNote({ text }: { text: string }) {
  * (app/cash-out-world.tsx asks where to); the card tile shows the card once there is one.
  */
 export function MoneyTiles() {
-  const { profile } = useWallet()
+  const { profile, keys } = useWallet()
   const [card, setCard] = useState<DollarCard | null>(null)
   const address = profile?.address
-  // Again on coming back to Home, so a new or frozen card shows without a restart.
+  const signedIn = keys.status === 'ready'
+  // Again on coming back to Home, so a new or frozen card shows without a restart. Home never asks
+  // for Face ID: the card shows once the wallet has signed in (the card, keys or a cash-out did).
   useFocusEffect(
     useCallback(() => {
-      if (!address) return
-      void getDollarCard(address)
+      const token = signedIn ? keys.tokenIfOpen() : null
+      if (!address || !token) return
+      void getDollarCard(address, token)
         .then(setCard)
         .catch(() => null)
-    }, [address]),
+    }, [address, signedIn, keys.tokenIfOpen]),
   )
   return (
     <View style={tiles.row}>

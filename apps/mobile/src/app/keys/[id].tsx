@@ -28,13 +28,14 @@ export default function KeyScreen() {
   const key = keys.given.find((k) => k.id === id) ?? keys.received.find((k) => k.id === id)
   const mine = Boolean(key && profile && key.owner.toLowerCase() === profile.address.toLowerCase())
   const [payments, setPayments] = useState<KeyPaymentView[] | null>(null)
+  const [paymentsFailed, setPaymentsFailed] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [token, setToken] = useState<string | null>(null)
   const [confirmRemove, setConfirmRemove] = useState(false)
 
   useEffect(() => {
-    if (keys.status === 'signed-out') void keys.signIn().catch(() => {})
+    if (keys.status === 'signed-out') void keys.signInOnce().catch(() => {})
   }, [keys])
 
   useEffect(() => {
@@ -43,8 +44,12 @@ export default function KeyScreen() {
     const load = () =>
       void keys
         .payments(key)
-        .then((rows) => live && setPayments(rows))
-        .catch(() => {})
+        .then((rows) => {
+          if (!live) return
+          setPayments(rows)
+          setPaymentsFailed(false)
+        })
+        .catch(() => live && setPaymentsFailed(true))
     load()
     const timer = setInterval(load, 8000)
     return () => {
@@ -60,8 +65,19 @@ export default function KeyScreen() {
         <View style={styles.empty}>
           <Reni pose="sleep" size={120} />
           <Txt weight="bold" size={17}>
-            {keys.status === 'ready' ? 'No such key' : 'Opening your keys…'}
+            {keys.status === 'ready'
+              ? 'No such key'
+              : keys.status === 'signing-in'
+                ? 'Opening your keys…'
+                : 'Sign in to see this key'}
           </Txt>
+          {keys.status === 'signed-out' ? (
+            <PillButton
+              label="Show your keys"
+              icon="face"
+              onPress={() => void keys.signIn().catch(() => {})}
+            />
+          ) : null}
         </View>
       </Screen>
     )
@@ -345,7 +361,9 @@ export default function KeyScreen() {
             <Txt weight="heavy" size={20} style={{ marginTop: 26, marginBottom: 10 }}>
               What it paid
             </Txt>
-            {payments === null ? (
+            {payments === null && paymentsFailed ? (
+              <Txt color={colors.muted}>Its payments didn’t load. Ren keeps trying.</Txt>
+            ) : payments === null ? (
               <Txt color={colors.muted}>Loading…</Txt>
             ) : payments.length === 0 ? (
               <View style={styles.empty}>

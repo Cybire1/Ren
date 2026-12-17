@@ -1,6 +1,7 @@
 import type { Address, Hex } from 'viem'
 import { apiUrl } from './config'
 import { moneyActionMessage } from './partners'
+import { UNREACHABLE } from './problem'
 
 /**
  * Cash out through Nuvion: to banks, mobile money and wallets in 20+ countries. The API owns the
@@ -116,21 +117,23 @@ export class PayoutError extends Error {
   }
 }
 
-async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+async function api<T>(
+  path: string,
+  init?: { method?: string; body?: unknown; token?: string },
+): Promise<T> {
   const response = await fetch(`${apiUrl}/v1${path}`, {
     method: init?.method ?? (init?.body === undefined ? 'GET' : 'POST'),
-    ...(init?.body === undefined
-      ? {}
-      : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(init.body) }),
+    headers: {
+      ...(init?.body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(init?.token ? { authorization: `Bearer ${init.token}` } : {}),
+    },
+    ...(init?.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   })
   const json = (await response.json().catch(() => ({}))) as {
     error?: { message?: string; details?: { verification?: Verification } }
   }
   if (!response.ok)
-    throw new PayoutError(
-      json.error?.message ?? `Ren is unreachable (${response.status})`,
-      json.error?.details?.verification,
-    )
+    throw new PayoutError(json.error?.message ?? UNREACHABLE, json.error?.details?.verification)
   return json as T
 }
 
@@ -155,24 +158,27 @@ export function getPayoutRate(currency: string): Promise<number> {
   rate.catch(() => rates.delete(currency))
   return rate
 }
-export const getRecipients = (address: Address) =>
-  getCashOutAccounts(address).then((r) => r.recipients)
+export const getRecipients = (address: Address, token: string) =>
+  getCashOutAccounts(address, token).then((r) => r.recipients)
 
-/** The wallet's saved accounts, and whether it needs the ID check before cashing out. */
+/** The wallet's saved accounts, and whether it needs the ID check before cashing out: read with
+ * the wallet's sign-in token (keys.token). */
 export async function getCashOutAccounts(
   address: Address,
+  token: string,
 ): Promise<{ recipients: Recipient[]; access: CashOutAccess }> {
   const r = await api<{
     data: Recipient[]
     verification_required?: boolean
     verification?: Verification | null
-  }>(`/wallets/${address}/payout-recipients`)
+  }>(`/wallets/${address}/payout-recipients`, { token })
   return {
     recipients: r.data,
     access: { required: r.verification_required ?? false, verification: r.verification ?? null },
   }
 }
-export const getPayout = (id: string) => api<Payout>(`/payouts/${id}`)
+/** One cash-out, with the account it goes to: read with the wallet's sign-in token. */
+export const getPayout = (id: string, token: string) => api<Payout>(`/payouts/${id}`, { token })
 
 /** Saves where to cash out to: the details go to Nuvion, signed by the wallet. */
 export async function addRecipient(
@@ -203,8 +209,8 @@ export const quotePayout = (address: Address, recipientId: string, dollars: stri
  * After the wallet sent the quote's transfer (`pay`) on Tempo: tells Ren which transaction it was,
  * so Ren checks it and pays out.
  */
-export const reportPayoutPaid = (id: string, txHash: Hex) =>
-  api<Payout>(`/payouts/${id}/pay`, { body: { tx_hash: txHash } })
+export const reportPayoutPaid = (id: string, txHash: Hex, token: string) =>
+  api<Payout>(`/payouts/${id}/pay`, { body: { tx_hash: txHash }, token })
 
 /** "C$137.02", "KSh12,735.05", "$20.00": an amount in the currency it lands in. */
 export function inCurrency(amount: string | number, currency: string): string {

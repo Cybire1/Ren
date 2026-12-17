@@ -1,5 +1,6 @@
+import { randomBytes } from 'node:crypto'
 import { runMigrations, schema } from '@kova/db'
-import { encodeMemo, moneyActionMessage } from '@kova/tempo'
+import { encodeMemo, moneyActionMessage, walletSignInMessage } from '@kova/tempo'
 import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, getAddress } from 'viem'
@@ -92,6 +93,7 @@ const {
 const { shouldSponsor } = await import('../src/tempo/sponsorship.js')
 const { moneyRoutes } = await import('../src/routes/money.js')
 const { errorHandler } = await import('../src/errors.js')
+const { signInWallet } = await import('../src/services/wallet-auth.js')
 
 /** Nuvion as far as Ren uses it: entities, accounts, payees, transfers and one card per account. */
 function fakeNuvion() {
@@ -818,7 +820,24 @@ describe('dollar card (Nuvion)', () => {
       card: { balance: '20000000' },
       topups: { today: '20000000' },
     })
-    const got = await api.request(`/v1/wallets/${wallet}/dollar-card`)
+    // Reading the card takes the wallet's own sign-in: none, or another wallet's, shows nothing.
+    const read = (token?: string) =>
+      api.request(`/v1/wallets/${wallet}/dollar-card`, {
+        ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
+      })
+    const tokenOf = async (who: typeof account) => {
+      const message = walletSignInMessage({
+        address: who.address,
+        issuedAt: new Date().toISOString(),
+        nonce: randomBytes(16).toString('hex'),
+      })
+      const signature = await who.signMessage({ message })
+      return (await signInWallet({ address: who.address, message, signature })).token
+    }
+    expect((await read()).status).toBe(401)
+    expect((await read(await tokenOf(privateKeyToAccount(generatePrivateKey())))).status).toBe(403)
+    const got = await read(await tokenOf(account))
+    expect(got.status).toBe(200)
     expect(Object.keys((await got.json()) as object)).toEqual(Object.keys(card as object))
   })
 

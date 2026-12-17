@@ -44,14 +44,28 @@ export function checkedPay(
   return { to: pay.to as Address, amount: BigInt(pay.amount), memo: pay.memo }
 }
 
+/** A browser or phone that couldn't reach Ren or the chain at all. */
+const OFFLINE =
+  /failed to fetch|fetch failed|load failed|network ?error|network request failed|timed? ?out|unreachable/i
+
 /** A failed send in words someone can act on. Null when they cancelled the passkey. */
 export function moveProblem(error: unknown, fallback: string): string | null {
   const message = error instanceof Error ? error.message : String(error)
   if (/cancel|reject|denied|abort|not allowed/i.test(message)) return null
   if (/insufficient|exceeds balance/i.test(message))
     return 'Not enough dollars in this wallet. Nothing moved.'
+  if (OFFLINE.test(message)) return 'Ren can’t be reached right now. Nothing moved. Try again.'
   // Ren's own sentences are short; a chain library's error is not something to show.
   return message.length <= 140 && !/\n/.test(message) ? message : fallback
+}
+
+/** A failed change that moves no money (a backup, a key, a shared wallet), in plain words. */
+export function changeProblem(error: unknown, fallback = 'That didn’t work. Nothing changed.') {
+  const message = error instanceof Error ? error.message : String(error)
+  if (/NotAllowed|cancel|reject|denied|abort/i.test(message))
+    return 'The passkey was cancelled. Nothing changed.'
+  if (OFFLINE.test(message)) return 'Ren can’t be reached right now. Nothing changed. Try again.'
+  return message && message.length <= 140 && !/\n/.test(message) ? message : fallback
 }
 
 export const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))

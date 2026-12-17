@@ -174,7 +174,7 @@ function Problem({ text }: { text: string | null }) {
  * sends exactly that, sponsored, with its memo, and then tells Ren the hash.
  */
 export function CashOutWorld() {
-  const { profile, balance, network, signMessage, sendToRen, refresh } = useWallet()
+  const { profile, balance, network, signMessage, sendToRen, refresh, keys } = useWallet()
   const router = useRouter()
   const [info, setInfo] = useState<PayoutsInfo | null>(null)
   /** Ren didn't answer about cash-outs abroad: why, in its words. */
@@ -228,7 +228,10 @@ export function CashOutWorld() {
 
   useEffect(() => {
     if (!profile) return
-    void getCashOutAccounts(profile.address)
+    // Saved accounts are the wallet's own: read with its sign-in (the passkey, once a tab).
+    void keys
+      .token()
+      .then((token) => getCashOutAccounts(profile.address, token))
       .then((r) => {
         setRecipients(r.recipients)
         setAccess(r.access)
@@ -240,7 +243,7 @@ export function CashOutWorld() {
     } catch {
       setAbout(null)
     }
-  }, [profile])
+  }, [profile, keys.token])
 
   const countries = useMemo(() => {
     const by = new Map<string, Corridor[]>()
@@ -402,20 +405,23 @@ export function CashOutWorld() {
     if (step !== 'tracking' || !payout || payout.status === 'paid' || payout.status === 'failed')
       return
     const t = setInterval(() => {
+      // Only while this tab is signed in: following a cash-out never asks for the passkey.
+      const token = keys.tokenIfOpen()
+      if (!token) return
       if (unconfirmed)
-        void reportPayoutPaid(payout.id, unconfirmed)
+        void reportPayoutPaid(payout.id, unconfirmed, token)
           .then((p) => {
             setPayout(p)
             setUnconfirmed(null)
           })
           .catch(() => {})
       else
-        void getPayout(payout.id)
+        void getPayout(payout.id, token)
           .then(setPayout)
           .catch(() => {})
     }, 4000)
     return () => clearInterval(t)
-  }, [step, payout, unconfirmed])
+  }, [step, payout, unconfirmed, keys.tokenIfOpen])
   const left = quote ? Math.max(0, Math.floor((Date.parse(quote.expires_at) - now) / 1000)) : 0
 
   const approve = async () => {
@@ -439,8 +445,9 @@ export function CashOutWorld() {
     }
     // The dollars have left: from here the screen is the payout's, whatever Ren answers.
     let confirmed: Payout | null = null
-    for (let i = 0; i < 3 && !confirmed; i++) {
-      confirmed = await reportPayoutPaid(quote.id, hash).catch(() => null)
+    const token = await keys.token().catch(() => null)
+    for (let i = 0; i < 3 && !confirmed && token; i++) {
+      confirmed = await reportPayoutPaid(quote.id, hash, token).catch(() => null)
       if (!confirmed) await wait(1200)
     }
     setPayout(confirmed ?? quote)
@@ -580,7 +587,7 @@ export function CashOutWorld() {
         <>
           <p className="cw-balance">
             <small>From your balance</small>
-            <strong>{balance === null ? '—' : formatUsd(balance)}</strong>
+            <strong>{balance === null ? '…' : formatUsd(balance)}</strong>
           </p>
           {recipients === null ? (
             <div className="cw-opening" aria-busy="true">
@@ -979,13 +986,13 @@ export function CashOutWorld() {
           <div className="cw-sums">
             <span>
               <small>Fees</small>
-              <b>{dollars > 0n ? `$${feeOn(Number(dollars) / 1e6).toFixed(2)}` : '—'}</b>
+              <b>{`$${feeOn(Number(dollars) / 1e6).toFixed(2)}`}</b>
             </span>
             <span data-strong="yes">
               <small>They get</small>
               <b>
                 {dollars === 0n
-                  ? '—'
+                  ? 'Nothing yet'
                   : rate === null
                     ? '…'
                     : `${recipient.currency === 'USD' ? '' : '≈ '}${inCurrency(

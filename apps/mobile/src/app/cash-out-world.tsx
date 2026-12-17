@@ -38,6 +38,7 @@ import {
   reportPayoutPaid,
   type Verification,
 } from '@/lib/payouts'
+import { plainProblem, UNREACHABLE } from '@/lib/problem'
 import { load, save as store } from '@/lib/storage'
 import { colors, fonts, pair } from '@/lib/theme'
 import { useWallet } from '@/lib/wallet'
@@ -74,7 +75,7 @@ const aboutKey = (address: string) => `kova.cashout.about.${address.toLowerCase(
  * exactly that with Ren paying the network fee, and then tells Ren which transaction it was.
  */
 export default function CashOutWorld() {
-  const { profile, signMessage, sendToRen, balance } = useWallet()
+  const { profile, signMessage, sendToRen, balance, keys } = useWallet()
   const insets = useSafeAreaInsets()
   const dev = useLocalSearchParams<{
     step?: string
@@ -119,7 +120,7 @@ export default function CashOutWorld() {
     void getPayoutsInfo()
       .then(setInfo)
       .catch((e) => {
-        setProblem(e instanceof Error ? e.message : 'Ren is unreachable.')
+        setProblem(plainProblem(e, UNREACHABLE) ?? UNREACHABLE)
         setUnreachable(true)
       })
     void fetch(`${apiUrl}/v1/naira`)
@@ -136,13 +137,16 @@ export default function CashOutWorld() {
   useFocusEffect(
     useCallback(() => {
       if (!profile) return
-      void getCashOutAccounts(profile.address)
+      // Saved accounts are the wallet's own: read with its sign-in, which may ask for Face ID.
+      void keys
+        .token()
+        .then((token) => getCashOutAccounts(profile.address, token))
         .then((r) => {
           setRecipients(r.recipients)
           setAccess(r.access)
         })
         .catch(() => setRecipients((list) => list ?? []))
-    }, [profile]),
+    }, [profile, keys.token]),
   )
   // Cashing out abroad is off on this server (or it couldn't be reached) but naira is on: naira is
   // the whole of Cash out.
@@ -331,12 +335,15 @@ export default function CashOutWorld() {
     if (step !== 'tracking' || !payout || payout.status === 'paid' || payout.status === 'failed')
       return
     const t = setInterval(() => {
-      void getPayout(payout.id)
+      // Only while the app is signed in: following a cash-out never asks for Face ID.
+      const token = keys.tokenIfOpen()
+      if (!token) return
+      void getPayout(payout.id, token)
         .then(setPayout)
         .catch(() => {})
     }, 4000)
     return () => clearInterval(t)
-  }, [step, payout])
+  }, [step, payout, keys.tokenIfOpen])
 
   const left = quote ? Math.max(0, Math.floor((Date.parse(quote.expires_at) - now) / 1000)) : 0
 
@@ -360,10 +367,14 @@ export default function CashOutWorld() {
       }
       let paid: Payout
       try {
-        paid = await reportPayoutPaid(paidFor.current.id, paidFor.current.txHash)
+        paid = await reportPayoutPaid(
+          paidFor.current.id,
+          paidFor.current.txHash,
+          await keys.token(),
+        )
       } catch (e) {
         throw new Error(
-          `Your dollars reached Ren, but the cash-out hasn’t started (${e instanceof Error ? e.message : 'Ren is unreachable'}). Try again: nothing is taken twice.`,
+          `Your dollars reached Ren, but the cash-out hasn’t started (${plainProblem(e, UNREACHABLE) ?? UNREACHABLE}). Try again: nothing is taken twice.`,
         )
       }
       paidFor.current = null
@@ -485,7 +496,7 @@ export default function CashOutWorld() {
             From your Ren dollars
           </Txt>
           <Txt weight="bold" size={34} style={{ letterSpacing: -1 }}>
-            {balance === null ? '—' : formatUsd(balance)}
+            {balance === null ? '…' : formatUsd(balance)}
           </Txt>
 
           {saved.length > 0 ? (
@@ -962,15 +973,12 @@ export default function CashOutWorld() {
                 : `${formatUsd(balance)} available`}
           </Txt>
           <View style={styles.sums}>
-            <Sum
-              label="Fees"
-              value={dollars > 0n ? `$${feeOn(Number(dollars) / 1e6).toFixed(2)}` : '—'}
-            />
+            <Sum label="Fees" value={`$${feeOn(Number(dollars) / 1e6).toFixed(2)}`} />
             <Sum
               label="They get"
               value={
                 dollars === 0n
-                  ? '—'
+                  ? 'Nothing yet'
                   : rate === null
                     ? '…'
                     : `${recipient.currency === 'USD' ? '' : '≈ '}${inCurrency(

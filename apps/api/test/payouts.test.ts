@@ -1,5 +1,5 @@
 import { runMigrations, schema } from '@kova/db'
-import { encodeMemo } from '@kova/tempo'
+import { encodeMemo, walletSignInMessage } from '@kova/tempo'
 import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, getAddress } from 'viem'
@@ -86,6 +86,7 @@ const {
 const { shouldSponsor } = await import('../src/tempo/sponsorship.js')
 const { payoutRoutes } = await import('../src/routes/payouts.js')
 const { errorHandler } = await import('../src/errors.js')
+const { signInWallet } = await import('../src/services/wallet-auth.js')
 
 /** Nuvion as far as payouts use it: the pot, counterparties, payment details, quotes, transfers. */
 function fakeNuvion() {
@@ -569,13 +570,28 @@ describe('cash-outs through Nuvion', () => {
 
   it('quotes and pays over HTTP: the quote carries `pay`, and `pay` takes the transaction’s hash', async () => {
     const nuvion = fakeNuvion()
-    const wallet = newWallet()
+    const key = privateKeyToAccount(generatePrivateKey())
+    const wallet = key.address
     const recipient = await addRecipient(wallet, 'ca_interac_email', person)
     const api = new Hono().onError(errorHandler).route('/v1', payoutRoutes)
-    const post = (path: string, body: unknown) =>
+    // Reporting the transfer shows the account it pays, so it takes the wallet's sign-in.
+    const message = walletSignInMessage({
+      address: wallet,
+      issuedAt: new Date().toISOString(),
+      nonce: crypto.randomUUID().replaceAll('-', ''),
+    })
+    const { token } = await signInWallet({
+      address: wallet,
+      message,
+      signature: await key.signMessage({ message }),
+    })
+    const post = (path: string, body: unknown, signedIn = true) =>
       api.request(`/v1${path}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          ...(signedIn ? { authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify(body),
       })
     const quoted = await post(`/wallets/${wallet}/payouts`, {
@@ -599,6 +615,10 @@ describe('cash-outs through Nuvion', () => {
       },
     })
 
+    // Without the wallet's sign-in, nobody learns where it goes.
+    expect((await post(`/payouts/${quote.id}/pay`, { tx_hash: tempo.hash() }, false)).status).toBe(
+      401,
+    )
     // An authorization, as Kova's clients send, isn't what Ren takes.
     expect((await post(`/payouts/${quote.id}/pay`, { signature: '0x11' })).status).toBe(400)
     expect((await post(`/payouts/${quote.id}/pay`, { tx_hash: tempo.hash() })).status).toBe(400)

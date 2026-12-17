@@ -4,11 +4,11 @@ import { router } from 'expo-router'
 import { useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { applyKey, formatUsd } from '@/lib/money'
-import { type DollarCard, getDollarCard, withdrawFromCard } from '@/lib/partners'
+import { withdrawFromCard } from '@/lib/partners'
 import { colors } from '@/lib/theme'
 import { useWallet } from '@/lib/wallet'
 import { Keypad } from '@/ui/Keypad'
-import { problemOf, useMoney } from '@/ui/Money'
+import { problemOf, useDollarCard } from '@/ui/Money'
 import { PillButton, Txt } from '@/ui/primitives'
 
 const MIN = 1_000_000n
@@ -20,7 +20,7 @@ const MIN = 1_000_000n
  */
 export default function WithdrawSheet() {
   const { profile, signMessage } = useWallet()
-  const { data } = useMoney<DollarCard>(getDollarCard)
+  const { data } = useDollarCard()
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -71,7 +71,7 @@ export default function WithdrawSheet() {
           On your card
         </Txt>
         <Txt weight="bold" size={14} color={tooMuch ? colors.danger : colors.muted}>
-          {all === null ? '—' : formatUsd(all)}
+          {all === null ? '…' : formatUsd(all)}
         </Txt>
         {all !== null && all >= MIN ? (
           <Pressable

@@ -2,6 +2,7 @@ import * as Haptics from 'expo-haptics'
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useState } from 'react'
 import {
+  ActivityIndicator,
   AppState,
   type ColorValue,
   Pressable,
@@ -12,7 +13,7 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { formatUsd } from '@/lib/money'
-import { type DollarCard, getDollarCard, setDollarCard } from '@/lib/partners'
+import { type DollarCard, setDollarCard } from '@/lib/partners'
 import { colors } from '@/lib/theme'
 import { useWallet } from '@/lib/wallet'
 import { Reni, ReniPeek } from '@/ui/art'
@@ -20,7 +21,7 @@ import { CardClosed, DeleteCardLink } from '@/ui/CardDelete'
 import { CardLink } from '@/ui/CardLink'
 import { DollarCardFace } from '@/ui/DollarCardFace'
 import { Icon, type IconName } from '@/ui/Icon'
-import { NotYet, problemOf, SandboxNote, useMoney } from '@/ui/Money'
+import { NotYet, problemOf, SandboxNote, useDollarCard } from '@/ui/Money'
 import { Header, PillButton, Screen, Txt } from '@/ui/primitives'
 
 /**
@@ -31,28 +32,27 @@ import { Header, PillButton, Screen, Txt } from '@/ui/primitives'
  * deleted card (its money still yours, and a way to a new one).
  */
 export default function DollarCardScreen() {
-  const { data, setData, problem, reload } = useMoney<DollarCard>(getDollarCard, {
-    loadOnMount: false,
-  })
+  const { data, setData, problem, reload } = useDollarCard({ loadOnMount: false })
   const checking = data?.stage === 'checking'
   useFocusEffect(
     useCallback(() => {
       let disposed = false
       let running = false
       let timer: ReturnType<typeof setTimeout> | undefined
-      const refresh = async () => {
+      // Only opening the screen may ask for Face ID; the refreshes after it never do.
+      const refresh = async (ask = false) => {
         if (disposed || running || AppState.currentState !== 'active') return
         clearTimeout(timer)
         running = true
         try {
-          await reload()
+          await reload(ask)
         } finally {
           running = false
           if (!disposed && checking && AppState.currentState === 'active')
-            timer = setTimeout(refresh, 10_000)
+            timer = setTimeout(() => void refresh(), 10_000)
         }
       }
-      void refresh()
+      void refresh(true)
       const subscription = AppState.addEventListener('change', (state) => {
         clearTimeout(timer)
         if (state === 'active') void refresh()
@@ -69,9 +69,20 @@ export default function DollarCardScreen() {
     return (
       <Screen>
         <Header title="Dollar card" />
-        <Txt size={15} color={colors.muted} style={{ marginTop: 40, textAlign: 'center' }}>
-          {problem ?? 'Opening…'}
-        </Txt>
+        {problem ? (
+          <View style={{ marginTop: 40, paddingHorizontal: 28, alignItems: 'center', gap: 12 }}>
+            <ReniPeek width={110} />
+            <Txt weight="bold" size={18}>
+              The card didn’t open
+            </Txt>
+            <Txt size={14} color={colors.muted} style={{ textAlign: 'center', lineHeight: 20 }}>
+              {problem}
+            </Txt>
+            <PillButton label="Try again" icon="arrow" onPress={() => void reload()} />
+          </View>
+        ) : (
+          <ActivityIndicator color={colors.ink} style={{ marginTop: 60 }} />
+        )}
       </Screen>
     )
   if (!data.live)
@@ -330,7 +341,7 @@ function CardHome({
                 Safe on your card
               </Txt>
               <Txt weight="bold" size={24}>
-                {card.balance === null ? '—' : formatUsd(BigInt(card.balance))}
+                {card.balance === null ? 'Unavailable' : formatUsd(BigInt(card.balance))}
               </Txt>
             </View>
             <Txt weight="semi" size={13} color={colors.onTint}>
@@ -382,7 +393,7 @@ function CardHome({
               Ready to spend
             </Txt>
             <Txt weight="bold" size={46} color={colors.white} style={{ letterSpacing: -1.4 }}>
-              {card.balance === null ? '—' : formatUsd(BigInt(card.balance))}
+              {card.balance === null ? 'Unavailable' : formatUsd(BigInt(card.balance))}
             </Txt>
           </View>
         </View>

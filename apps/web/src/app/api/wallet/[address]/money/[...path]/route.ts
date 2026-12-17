@@ -29,6 +29,12 @@ const LINK_CONFIRM =
 
 type Context = { params: Promise<{ address: string; path: string[] }> }
 
+/** The wallet's sign-in token, passed on for the reads that are the wallet's own. */
+const signIn = (request: Request): Record<string, string> => {
+  const authorization = request.headers.get('authorization')
+  return authorization ? { authorization } : {}
+}
+
 async function target(context: Context, method: 'GET' | 'POST'): Promise<string | null> {
   const { address, path } = await context.params
   const joined = path.join('/')
@@ -40,11 +46,13 @@ async function target(context: Context, method: 'GET' | 'POST'): Promise<string 
   return allowed ? `/v1/wallets/${address}/${joined}` : null
 }
 
-export async function GET(_request: Request, context: Context) {
+export async function GET(request: Request, context: Context) {
   const path = await target(context, 'GET')
   if (!path) return Response.json({ error: 'Not found' }, { status: 404 })
   try {
-    return Response.json(await kovaPublic(path), { headers: { 'cache-control': 'no-store' } })
+    return Response.json(await kovaPublic(path, { headers: signIn(request) }), {
+      headers: { 'cache-control': 'no-store' },
+    })
   } catch (error) {
     return failure(error)
   }

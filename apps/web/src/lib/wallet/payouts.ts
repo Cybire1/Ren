@@ -107,12 +107,17 @@ export class PayoutError extends Error {
   }
 }
 
-async function call<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+async function call<T>(
+  path: string,
+  init?: { method?: string; body?: unknown; token?: string },
+): Promise<T> {
   const response = await fetch(`/api/payouts/${path}`, {
     method: init?.method ?? (init?.body === undefined ? 'GET' : 'POST'),
-    ...(init?.body === undefined
-      ? {}
-      : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(init.body) }),
+    headers: {
+      ...(init?.body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(init?.token ? { authorization: `Bearer ${init.token}` } : {}),
+    },
+    ...(init?.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   })
   const json = (await response.json().catch(() => null)) as
     | (T & { error?: string; verification?: Verification | null })
@@ -130,24 +135,27 @@ export const getPayoutBanks = (country: string) =>
   call<{ data: PayoutBank[] }>(`payouts/banks/${country}`).then((r) => r.data)
 export const getPayoutRate = (currency: string) =>
   call<{ per_dollar: number }>(`payouts/rates/${currency}`).then((r) => r.per_dollar)
-export const getRecipients = (address: Address) =>
-  getCashOutAccounts(address).then((r) => r.recipients)
+export const getRecipients = (address: Address, token: string) =>
+  getCashOutAccounts(address, token).then((r) => r.recipients)
 
-/** The wallet's saved accounts, and whether it needs the ID check before cashing out. */
+/** The wallet's saved accounts, and whether it needs the ID check before cashing out: read with
+ * the wallet's sign-in token (useKeys().token). */
 export async function getCashOutAccounts(
   address: Address,
+  token: string,
 ): Promise<{ recipients: Recipient[]; access: CashOutAccess }> {
   const r = await call<{
     data: Recipient[]
     verification_required?: boolean
     verification?: Verification | null
-  }>(`wallets/${address}/payout-recipients`)
+  }>(`wallets/${address}/payout-recipients`, { token })
   return {
     recipients: r.data,
     access: { required: r.verification_required ?? false, verification: r.verification ?? null },
   }
 }
-export const getPayout = (id: string) => call<Payout>(`payouts/${id}`)
+/** One cash-out, with the account it goes to: read with the wallet's sign-in token. */
+export const getPayout = (id: string, token: string) => call<Payout>(`payouts/${id}`, { token })
 
 export async function addRecipient(
   address: Address,
@@ -169,8 +177,8 @@ export const quotePayout = (address: Address, recipientId: string, dollars: stri
  * Tells Ren the payout's transfer is on Tempo (the wallet sent `payout.pay` itself, through the
  * provider's sendToRen): Ren checks it and pays out.
  */
-export const reportPayoutPaid = (id: string, txHash: Hex) =>
-  call<Payout>(`payouts/${id}/pay`, { body: { tx_hash: txHash } })
+export const reportPayoutPaid = (id: string, txHash: Hex, token: string) =>
+  call<Payout>(`payouts/${id}/pay`, { body: { tx_hash: txHash }, token })
 
 /** "C$137.02", "KSh12,735.05", "$20.00": an amount in the currency it lands in. */
 export function inCurrency(amount: string | number, currency: string): string {

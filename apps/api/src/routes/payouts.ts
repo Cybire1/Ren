@@ -25,6 +25,7 @@ import {
   serializePayout,
   serializeRecipient,
 } from '../services/payouts.js'
+import { requireWallet } from '../services/wallet-auth.js'
 
 /**
  * Cash-outs through Nuvion, to banks, mobile money and wallets in 20+ countries.
@@ -121,8 +122,9 @@ export const payoutRoutes = new Hono()
     )
     return c.json({ object: 'payout_rate', currency, per_dollar: await payoutRate(currency) })
   })
+  // Saved bank accounts and cash-outs are the wallet's own: reading them takes its sign-in.
   .get('/wallets/:address/payout-recipients', async (c) => {
-    const wallet = walletAddress(c)
+    const wallet = requireWallet(c, walletAddress(c))
     const [list, ready] = await Promise.all([recipientsOf(wallet), payoutReadiness(wallet)])
     // In the person's own name, accounts saved under Ren's own entity before can't be paid now.
     const usable = ready.verification_required ? list.filter((r) => r.entityId) : list
@@ -167,10 +169,13 @@ export const payoutRoutes = new Hono()
     const { row, recipient } = await quotePayout(wallet, b.recipient_id, parseAmount(b.amount))
     return c.json(serializePayout(row, recipient))
   })
+  // A cash-out's id is public: it's the memo of the transfer that pays for it. What it shows (the
+  // bank account and the name on it) is the wallet's own, so these take the wallet's sign-in.
   .post('/payouts/:id/pay', async (c) => {
     needLive()
     const row = await payoutRow(c.req.param('id'))
     if (!row) throw notFound('cash out', c.req.param('id'))
+    requireWallet(c, row.wallet)
     const b = await body(c, payBody, '{ tx_hash }')
     limit(
       `payout-pay:${row.wallet}`,
@@ -183,9 +188,10 @@ export const payoutRoutes = new Hono()
   .get('/payouts/:id', async (c) => {
     const row = await payoutRow(c.req.param('id'))
     if (!row) throw notFound('cash out', c.req.param('id'))
+    requireWallet(c, row.wallet)
     return c.json(await payoutWithRecipient(row))
   })
   .get('/wallets/:address/payouts', async (c) => {
-    const rows = await payoutsOf(walletAddress(c))
+    const rows = await payoutsOf(requireWallet(c, walletAddress(c)))
     return c.json({ data: await Promise.all(rows.map(payoutWithRecipient)) })
   })

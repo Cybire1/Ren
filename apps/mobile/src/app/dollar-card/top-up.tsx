@@ -5,18 +5,11 @@ import { useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import type { Hex } from 'viem'
 import { applyKey, formatUsd } from '@/lib/money'
-import {
-  type DollarCard,
-  finishCardTopUp,
-  getDollarCard,
-  pullCardTopUp,
-  startCardTopUp,
-  topUpFee,
-} from '@/lib/partners'
+import { finishCardTopUp, pullCardTopUp, startCardTopUp, topUpFee } from '@/lib/partners'
 import { colors } from '@/lib/theme'
 import { useWallet } from '@/lib/wallet'
 import { Keypad } from '@/ui/Keypad'
-import { problemOf, useMoney } from '@/ui/Money'
+import { problemOf, useDollarCard } from '@/ui/Money'
 import { PillButton, Txt } from '@/ui/primitives'
 
 const BLOCKS = 10
@@ -32,7 +25,7 @@ const BLOCKS = 10
  */
 export default function TopUpSheet() {
   const { profile, signMessage, sendToRen, balance } = useWallet()
-  const { data } = useMoney<DollarCard>(getDollarCard)
+  const { data } = useDollarCard()
   const [typed, setTyped] = useState('20')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -87,9 +80,9 @@ export default function TopUpSheet() {
       }
       try {
         await finishCardTopUp(profile.address, sent.current.id, sent.current.txHash)
-      } catch (e) {
+      } catch {
         throw new Error(
-          `Your dollars reached Ren, but the card isn’t loaded yet (${problemOf(e)}). Try again: nothing is taken twice.`,
+          'Your top-up left your wallet, but the card isn’t filled yet. Try again: nothing is taken twice.',
         )
       }
       sent.current = null
@@ -146,7 +139,7 @@ export default function TopUpSheet() {
           From Ren balance
         </Txt>
         <Txt weight="bold" size={14} color={short ? colors.danger : colors.muted}>
-          {balance === null ? '—' : formatUsd(balance)}
+          {balance === null ? '…' : formatUsd(balance)}
         </Txt>
       </View>
       <View style={[styles.from, { marginTop: 0 }]}>

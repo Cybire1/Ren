@@ -12,6 +12,7 @@ import { Actions } from 'viem/tempo'
 import { publicClient, walletClient } from './chain-tempo'
 import { apiUrl, onTempo, webUrl } from './config'
 import { heldKeys, keepKey, makeKey, spendingAccount } from './held-keys'
+import { UNREACHABLE } from './problem'
 
 /**
  * Keys (the API's services/keys.ts), for the wallet: everything that can spend its dollars short of
@@ -107,6 +108,11 @@ export interface Keys {
   approvals: KeyPaymentView[]
   mcpUrl: string
   signIn: () => Promise<void>
+  /**
+   * Signs in on its own, once per wallet: screens call it on open. After a cancelled or failed
+   * try it does nothing, so Face ID never asks again by itself; the screen offers a button.
+   */
+  signInOnce: () => Promise<void>
   refresh: () => Promise<void>
   createAgent: (input: AgentInput) => Promise<{ key: KeyView; token: string; ms: number }>
   createAllowance: (input: AllowanceInput) => Promise<{ key: KeyView; link: string }>
@@ -126,8 +132,11 @@ export interface Keys {
   newToken: (key: KeyView) => Promise<string>
   payments: (key: KeyView) => Promise<KeyPaymentView[]>
   answer: (payment: KeyPaymentView, decision: 'approve' | 'decline') => Promise<KeyPaymentView>
-  /** This wallet's signed-in token for Ren's API (keys, cash-outs), signing in if it must. */
+  /** This wallet's signed-in token for Ren's API (keys, cash-outs, the card), signing in if it must. */
   token: () => Promise<string>
+  /** The token when the wallet is already signed in, else null: never asks for Face ID, so Home and
+   * a screen's own refreshes show what's private only once the wallet signed in. */
+  tokenIfOpen: () => string | null
   /** Puts a key Ren made on Tempo with its terms, signed by this wallet; Ren pays the fee. */
   authorizeOnChain: (authorization: Authorization) => Promise<Hex>
   /** Revokes a key on Tempo for good, signed by this wallet; Ren pays the fee. */
@@ -181,11 +190,7 @@ async function call<T>(
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
   })
   const body = (await response.json().catch(() => ({}))) as { error?: { message?: string } }
-  if (!response.ok)
-    throw new KeysError(
-      body.error?.message ?? `Ren is unreachable (${response.status})`,
-      response.status,
-    )
+  if (!response.ok) throw new KeysError(body.error?.message ?? UNREACHABLE, response.status)
   return body as T
 }
 
@@ -260,7 +265,9 @@ export function useKeys({
     return () => clearInterval(id)
   }, [readHeld])
 
+  const autoTried = useRef(false)
   useEffect(() => {
+    autoTried.current = false
     setGiven([])
     setReceived([])
     setApprovals([])
@@ -295,6 +302,14 @@ export function useKeys({
       throw error
     }
   }, [address, unlock, unlockKey])
+
+  const tokenIfOpen = useCallback(
+    (): string | null =>
+      session.current && session.current.expires > Date.now() + 60_000
+        ? session.current.token
+        : null,
+    [],
+  )
 
   const authed = useCallback(
     async <T>(path: string, init: { method?: 'GET' | 'POST'; body?: unknown } = {}): Promise<T> => {
@@ -337,6 +352,12 @@ export function useKeys({
     await token()
     await refresh()
   }, [refresh, token])
+
+  const signInOnce = useCallback(async () => {
+    if (autoTried.current) return
+    autoTried.current = true
+    await signIn()
+  }, [signIn])
 
   const authorizeOnChain = useCallback(
     async (authorization: Authorization) => {
@@ -669,6 +690,7 @@ export function useKeys({
       held,
       spend,
       token,
+      tokenIfOpen,
       available: onTempo,
       status,
       given,
@@ -676,6 +698,7 @@ export function useKeys({
       approvals,
       mcpUrl: `${apiUrl}/mcp`,
       signIn,
+      signInOnce,
       refresh,
       createAgent,
       createAllowance,
@@ -710,10 +733,12 @@ export function useKeys({
       remove,
       setLimit,
       signIn,
+      signInOnce,
       spend,
       status,
       switchOn,
       token,
+      tokenIfOpen,
       unfreeze,
     ],
   )
