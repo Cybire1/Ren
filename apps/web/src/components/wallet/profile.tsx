@@ -86,10 +86,10 @@ export function Profile() {
 
       <div className="w-stats">
         <span>
-          <strong>{payments}</strong> Payments
+          <strong>{payments}</strong> {payments === 1 ? 'Payment' : 'Payments'}
         </span>
         <span>
-          <strong>{contacts.length}</strong> People
+          <strong>{contacts.length}</strong> {contacts.length === 1 ? 'Person' : 'People'}
         </span>
         <span>
           <strong>{formatUsd(moved)}</strong> Moved
@@ -220,41 +220,44 @@ export function Profile() {
         </section>
       )}
 
-      <section className="w-keys" hidden={!ren}>
-        <div className="w-keys-head">
-          <span className="w-keys-icon">
-            <Icon name="face" size={20} />
-          </span>
-          <span>
-            <strong>Your passkey</strong>
-            <small>The same one as the Ren app. It opens this wallet on any device.</small>
-          </span>
-        </div>
-        <div className={`w-session${session.open ? ' w-session-open' : ''}`}>
-          <span>
-            <strong>{session.open ? `Open for ${mins}:${secs}` : 'Locked'}</strong>
-            <small>
-              {session.open
-                ? `Pays up to ${formatUsd(session.canApprove)} without your passkey`
-                : 'Your next payment asks for your passkey'}
-            </small>
-          </span>
-          {session.open ? (
-            <button type="button" className="mini mini-ink" onClick={lock}>
-              <Icon name="lock" size={14} /> Lock
-            </button>
-          ) : null}
-        </div>
-        <div className="w-rules">
-          <span>{whole(TAP_LIMIT)} a tap</span>
-          <span>{whole(SESSION_LIMIT)} a session</span>
-          <span>3 quiet minutes</span>
-        </div>
-        <p className="w-fine">
-          Your name and the people you pay are sealed with your passkey. Ren stores them and can’t
-          read them.
-        </p>
-      </section>
+      {/* Only a Ren wallet has a passkey session: a Tempo Account approves in Tempo. */}
+      {ren ? (
+        <section className="w-keys">
+          <div className="w-keys-head">
+            <span className="w-keys-icon">
+              <Icon name="face" size={20} />
+            </span>
+            <span>
+              <strong>Your passkey</strong>
+              <small>The same one as the Ren app. It opens this wallet on any device.</small>
+            </span>
+          </div>
+          <div className={`w-session${session.open ? ' w-session-open' : ''}`}>
+            <span>
+              <strong>{session.open ? `Open for ${mins}:${secs}` : 'Locked'}</strong>
+              <small>
+                {session.open
+                  ? `Pays up to ${formatUsd(session.canApprove)} without your passkey`
+                  : 'Your next payment asks for your passkey'}
+              </small>
+            </span>
+            {session.open ? (
+              <button type="button" className="mini mini-ink" onClick={lock}>
+                <Icon name="lock" size={14} /> Lock
+              </button>
+            ) : null}
+          </div>
+          <div className="w-rules">
+            <span>{whole(TAP_LIMIT)} a tap</span>
+            <span>{whole(SESSION_LIMIT)} a session</span>
+            <span>3 quiet minutes</span>
+          </div>
+          <p className="w-fine">
+            Your name and the people you pay are sealed with your passkey. Ren stores them and can’t
+            read them.
+          </p>
+        </section>
+      ) : null}
 
       {forgetting ? (
         <div className="w-forget">

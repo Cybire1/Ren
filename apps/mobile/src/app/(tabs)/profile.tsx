@@ -168,8 +168,11 @@ export default function Profile() {
 
       {/* What you've done */}
       <View style={styles.stats}>
-        <Stat value={String(stats.payments)} label="Payments" />
-        <Stat value={String(stats.people)} label="People" />
+        <Stat
+          value={String(stats.payments)}
+          label={stats.payments === 1 ? 'Payment' : 'Payments'}
+        />
+        <Stat value={String(stats.people)} label={stats.people === 1 ? 'Person' : 'People'} />
         <Stat value={formatUsd(stats.moved).replace(/\.\d+$/, '')} label="Moved" />
       </View>
 
