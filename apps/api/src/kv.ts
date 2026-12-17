@@ -22,20 +22,30 @@ const live = (key: string) =>
 
 /**
  * Records the first use of `key` until `expiresAt` (Unix ms): true the first time, false while an
- * earlier claim is still live. One signed message, one use, whatever instance it reaches.
+ * earlier claim is still live. One signed message, one use, whatever instance it reaches. With an
+ * `owner`, the claim records who made it, so only that attempt can release it (MPP gives a payment
+ * back its claim when the payment fails before it's sent).
  */
-export async function claimOnce(key: string, expiresAt: number): Promise<boolean> {
+export async function claimOnce(key: string, expiresAt: number, owner?: string): Promise<boolean> {
   if (expiresAt <= Date.now()) return false
+  const value = owner === undefined ? true : { type: 'mppx:replay', expires: expiresAt, owner }
   const rows = await db
     .insert(schema.kvStore)
-    .values({ key, value: true, expiresAt: new Date(expiresAt) })
+    .values({ key, value, expiresAt: new Date(expiresAt) })
     .onConflictDoUpdate({
       target: schema.kvStore.key,
-      set: { value: true, expiresAt: new Date(expiresAt) },
+      set: { value, expiresAt: new Date(expiresAt) },
       setWhere: lt(schema.kvStore.expiresAt, new Date()),
     })
     .returning({ key: schema.kvStore.key })
   return rows.length === 1
+}
+
+/** Releases a claim only while `owner` holds it: one statement, so it can't release a newer one. */
+export async function releaseClaim(key: string, owner: string): Promise<void> {
+  await db
+    .delete(schema.kvStore)
+    .where(and(eq(schema.kvStore.key, key), sql`${schema.kvStore.value}->>'owner' = ${owner}`))
 }
 
 /** MPP's store (replay protection for payment credentials), kept in Postgres. */
@@ -46,13 +56,15 @@ export function mppStore(prefix: string) {
         const [row] = await db.select().from(schema.kvStore).where(live(key))
         return (row?.value as never) ?? null
       },
-      async put(key: string, value: unknown) {
+      async put(key: string, value: unknown, options?: { ttlMs?: number | undefined }) {
+        // A value put with ttlMs (MPP's settled receipts) reads as gone once it expires.
+        const expiresAt = options?.ttlMs ? new Date(Date.now() + options.ttlMs) : null
         await db
           .insert(schema.kvStore)
-          .values({ key, value: value as object, expiresAt: null })
+          .values({ key, value: value as object, expiresAt })
           .onConflictDoUpdate({
             target: schema.kvStore.key,
-            set: { value: value as object, expiresAt: null },
+            set: { value: value as object, expiresAt },
           })
       },
       async delete(key: string) {
@@ -79,7 +91,8 @@ export function mppStore(prefix: string) {
           return change.result
         })
       },
-      tryClaim: (key: string, expires: number) => claimOnce(key, expires),
+      tryClaim: (key: string, expires: number, owner?: string) => claimOnce(key, expires, owner),
+      releaseClaim: (key: string, owner: string) => releaseClaim(key, owner),
     },
     { keyPrefix: prefix },
   )

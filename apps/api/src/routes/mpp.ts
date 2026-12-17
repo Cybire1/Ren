@@ -91,7 +91,7 @@ mppRoutes.on(['GET', 'POST'], '/mpp/charges/:id', async (c) => {
   } as never)(c.req.raw)
   if (result.status === 402) return result.challenge as Response
 
-  const response = result.withReceipt(Response.json({ status: 'paid', charge: id })) as Response
+  const response = await result.withReceipt(Response.json({ status: 'paid', charge: id }))
   const hash = receiptReference(response)
   if (hash) {
     const receipt = (await publicClient.waitForTransactionReceipt({

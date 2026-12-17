@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { runMigrations } from '@kova/db'
+import { Store } from 'mppx/server'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { config } from '../src/config.js'
 import { claimOnce, mppStore, takeSponsorship } from '../src/kv.js'
@@ -77,5 +78,25 @@ describe('mppStore', () => {
       ),
     )
     expect(await store.get('count')).toBe(10)
+  })
+
+  it('takes owned claims, released only by the owner that made them (mppx 0.23)', async () => {
+    const store = mppStore(`test:${randomUUID()}:`)
+    const until = Date.now() + 60_000
+    expect(await Store.tryClaim(store, 'hash', until, 'attempt-1')).toBe(true)
+    expect(await Store.tryClaim(store, 'hash', until, 'attempt-2')).toBe(false)
+    // Another attempt can't give the claim back; its owner can, and then it's free again.
+    await Store.releaseClaim(store, 'hash', 'attempt-2')
+    expect(await Store.tryClaim(store, 'hash', until, 'attempt-3')).toBe(false)
+    await Store.releaseClaim(store, 'hash', 'attempt-1')
+    expect(await Store.tryClaim(store, 'hash', until, 'attempt-3')).toBe(true)
+  })
+
+  it('forgets a value put with ttlMs once it expires', async () => {
+    const store = mppStore(`test:${randomUUID()}:`)
+    await store.put('settled', { receipt: 'r' }, { ttlMs: 50 })
+    expect(await store.get('settled')).toEqual({ receipt: 'r' })
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(await store.get('settled')).toBeNull()
   })
 })
