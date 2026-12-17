@@ -53,7 +53,7 @@ const DETAILS: Record<string, { title: string; points: string[]; note?: string }
  * and reveal-on-scroll. The markup is rendered on the
  * server (app/page.tsx); this only wires it up, and takes it all down again on unmount.
  */
-export function HomeMotion() {
+export function HomeMotion({ mainnet = false }: { mainnet?: boolean }) {
   useEffect(() => {
     const root = document.getElementById('rn')
     if (!root) return
@@ -503,7 +503,10 @@ export function HomeMotion() {
                   return li
                 }),
               )
-              gdNote.textContent = d.note ?? ''
+              gdNote.textContent =
+                c.dataset.g === 'private' && mainnet
+                  ? 'Private balances are coming to Ren soon.'
+                  : (d.note ?? '')
               gd.showModal()
             },
             { signal },
@@ -636,7 +639,7 @@ export function HomeMotion() {
       for (const o of observers) o.disconnect()
       root.classList.remove('loaded', 'menu-open')
     }
-  }, [])
+  }, [mainnet])
 
   return null
 }

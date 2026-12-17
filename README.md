@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://web-production-acdb.up.railway.app"><b>Open the live app</b></a> ·
+  <a href="https://renpay.app"><b>Open the live app</b></a> ·
   <a href="#try-it-in-two-minutes">Try it in two minutes</a> ·
   <a href="https://api-production-a594b.up.railway.app/health">API health</a> ·
   <a href="DECISIONS.md">Decisions</a>

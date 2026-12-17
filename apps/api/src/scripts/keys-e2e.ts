@@ -8,6 +8,9 @@
  * itself refuses the key.
  *
  *   pnpm --filter @kova/api keys:e2e        (API_URL, default http://localhost:4400)
+ *
+ * Against a mainnet API it moves a twentieth of each amount from Ren's test wallet, pays it back
+ * instead of strangers and shops, and sweeps the rest home (e2e-money.ts).
  */
 
 import { randomBytes } from 'node:crypto'
@@ -28,7 +31,8 @@ import { PublicKey, Signature } from 'ox'
 import { type Address, getAddress, type Hex, hexToNumber, slice } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { Account, Actions, WebCryptoP256 } from 'viem/tempo'
-import { fund, newCustomer, walletFor } from './customer-tempo.js'
+import { newCustomer, walletFor } from './customer-tempo.js'
+import { e2eMoney } from './e2e-money.js'
 
 const api = process.env.API_URL ?? 'http://localhost:4400'
 const step = (text: string) => console.log(`\n▸ ${text}`)
@@ -56,12 +60,14 @@ function expect(condition: unknown, message: string): asserts condition {
 const health = (await call<{ chain_id: number; settlement_token: { address: Address } }>('/health'))
   .body
 const token = getAddress(health.settlement_token.address)
+const money = await e2eMoney(api, 'keys')
+const $ = money.usd
 
 // ── The owner ──────────────────────────────────────────────────────────────────────────────
 
 step('A wallet with test dollars')
 const owner = newCustomer()
-const balance = await fund(api, owner.address)
+const balance = await money.fund(owner.address)
 ok(`${owner.address} has ${Number(balance) / 1e6} dollars`)
 const wallet = walletFor(api, health.chain_id, owner, token)
 
@@ -94,11 +100,11 @@ const made = await call<{
   token: session,
   body: JSON.stringify({
     label: 'Research agent',
-    limit: '5',
+    limit: $('5'),
     period: 'day',
     expires_at: new Date(Date.now() + 7 * 86_400_000).toISOString(),
-    per_payment: '2',
-    approve_above: '1',
+    per_payment: $('2'),
+    approve_above: $('1'),
     payees: 'anyone',
   }),
 })
@@ -145,7 +151,9 @@ ok(`active, $${confirmed.body.key.remaining} left today; the agent gets its toke
 
 // ── The agent ──────────────────────────────────────────────────────────────────────────────
 
-const friend = privateKeyToAccount(`0x${randomBytes(32).toString('hex')}` as Hex).address
+const friend = money.someone(
+  privateKeyToAccount(`0x${randomBytes(32).toString('hex')}` as Hex).address,
+)
 
 step('The agent pays a wallet $0.50')
 const small = await call<{ payment: { status: string; tx_hash: string; reason?: string } }>(
@@ -153,7 +161,7 @@ const small = await call<{ payment: { status: string; tx_hash: string; reason?: 
   {
     method: 'POST',
     token: agentToken,
-    body: JSON.stringify({ to: friend, amount: '0.50', note: 'test' }),
+    body: JSON.stringify({ to: friend, amount: $('0.50'), note: 'test' }),
   },
 )
 expect(small.body.payment?.status === 'paid', `pay: ${JSON.stringify(small.body)}`)
@@ -163,7 +171,7 @@ step('$3 is over its $2-a-payment cap')
 const big = await call<{ payment: { status: string; reason: string } }>('/v1/agent/pay', {
   method: 'POST',
   token: agentToken,
-  body: JSON.stringify({ to: friend, amount: '3' }),
+  body: JSON.stringify({ to: friend, amount: $('3') }),
 })
 expect(
   big.status === 403 && big.body.payment.status === 'denied',
@@ -177,7 +185,7 @@ const asked = await call<{ payment: { id: string; status: string; amount: string
   {
     method: 'POST',
     token: agentToken,
-    body: JSON.stringify({ to: friend, amount: '1.50' }),
+    body: JSON.stringify({ to: friend, amount: $('1.50') }),
   },
 )
 expect(
@@ -219,14 +227,14 @@ const port = 4800 + Math.floor(Math.random() * 100)
 let server: { close: () => void } | null = null
 if (local) {
   step('A paid API over MPP: a test merchant charging $0.25 a request')
-  const merchant = newCustomer().address
+  const merchant = money.someone(newCustomer().address)
   const feePayerKey = process.env.KOVA_FEE_PAYER_PRIVATE_KEY as Hex | undefined
   const mppx = Mppx.create({
     methods: [
       tempo.charge({
         currency: token,
         recipient: merchant,
-        testnet: true,
+        testnet: money.testnet,
         ...(feePayerKey ? { feePayer: privateKeyToAccount(feePayerKey) } : {}),
       }),
     ],
@@ -234,7 +242,7 @@ if (local) {
   })
   const shop = new Hono()
   shop.get('/joke', async (c) => {
-    const result = await mppx.charge({ amount: '0.25', description: 'One joke' })(c.req.raw)
+    const result = await mppx.charge({ amount: $('0.25'), description: 'One joke' })(c.req.raw)
     if (result.status === 402) return result.challenge
     return result.withReceipt(
       c.json({ joke: 'A stablecoin walks into a bar. The bartender says: we have a fixed price.' }),
@@ -250,7 +258,7 @@ if (local) {
   }>('/v1/agent/fetch', {
     method: 'POST',
     token: agentToken,
-    body: JSON.stringify({ url: `http://localhost:${port}/joke`, max_amount: '0.50' }),
+    body: JSON.stringify({ url: `http://localhost:${port}/joke`, max_amount: $('0.50') }),
   })
   expect(fetched.body.status === 'paid', `mpp: ${JSON.stringify(fetched.body)}`)
   ok(
@@ -274,13 +282,16 @@ ok(
 if (local) {
   const viaMcp = await mcp.callTool({
     name: 'ren_fetch',
-    arguments: { url: `http://localhost:${port}/joke`, max_amount: '0.10' },
+    arguments: { url: `http://localhost:${port}/joke`, max_amount: $('0.10') },
   })
   ok(
     `ren_fetch with a $0.10 cap: ${(viaMcp.content as { text: string }[])[0]?.text.split('\n')[0]}`,
   )
 }
-const paidMcp = await mcp.callTool({ name: 'ren_pay', arguments: { to: friend, amount: '0.20' } })
+const paidMcp = await mcp.callTool({
+  name: 'ren_pay',
+  arguments: { to: friend, amount: $('0.20') },
+})
 ok(`ren_pay: ${(paidMcp.content as { text: string }[])[0]?.text}`)
 await mcp.close()
 server?.close()
@@ -290,7 +301,7 @@ const mppShop = await call<{ secret_key?: string; key?: string }>('/v1/merchants
   method: 'POST',
   body: JSON.stringify({
     name: 'MPP Test Kitchen',
-    settlement_address: newCustomer().address,
+    settlement_address: money.someone(newCustomer().address),
     country: 'NG',
   }),
 })
@@ -298,7 +309,7 @@ const mppShopKey = mppShop.body.secret_key ?? mppShop.body.key
 const mppCharge = await call<{ id: string }>('/v1/payment_intents', {
   method: 'POST',
   token: mppShopKey,
-  body: JSON.stringify({ amount: '0.30', currency: 'OUSD', reference: 'Akara' }),
+  body: JSON.stringify({ amount: $('0.30'), currency: 'OUSD', reference: 'Akara' }),
 })
 expect(mppCharge.status === 201, `mpp charge: ${JSON.stringify(mppCharge.body)}`)
 const viaMpp = await call<{
@@ -312,7 +323,7 @@ const viaMpp = await call<{
   body: JSON.stringify({
     url: `${api}/v1/mpp/charges/${mppCharge.body.id}`,
     method: 'POST',
-    max_amount: '0.50',
+    max_amount: $('0.50'),
   }),
 })
 expect(viaMpp.body.status === 'paid', `mpp charge pay: ${JSON.stringify(viaMpp.body)}`)
@@ -327,7 +338,7 @@ await call(`/v1/wallets/${owner.address}/keys/${key.id}/freeze`, { method: 'POST
 const frozen = await call<{ payment: { status: string; reason: string } }>('/v1/agent/pay', {
   method: 'POST',
   token: agentToken,
-  body: JSON.stringify({ to: friend, amount: '0.10' }),
+  body: JSON.stringify({ to: friend, amount: $('0.10') }),
 })
 expect(frozen.body.payment.status === 'denied', `frozen: ${JSON.stringify(frozen.body)}`)
 ok(`refused: ${frozen.body.payment.reason}`)
@@ -379,7 +390,7 @@ const invite = await call<{ key: { id: string }; code: string }>(
     token: session,
     body: JSON.stringify({
       label: 'Mum',
-      limit: '3',
+      limit: $('3'),
       period: 'week',
       expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
     }),
@@ -481,7 +492,7 @@ const mumSpends = walletFor(
 const { receipt: spent } = await mumSpends.token.transferSync({
   token,
   to: friend,
-  amount: 1_000_000n,
+  amount: money.units(1_000_000n),
   feePayer: true,
 } as never)
 expect(spent.status === 'success', 'allowance spend reverted')
@@ -494,7 +505,7 @@ ok(`paid: ${spent.transactionHash}; $${Number(leftMum.remaining) / 1e6} left thi
 
 step('$5 is over what it has left: Tempo refuses it')
 const over = await mumSpends.token
-  .transferSync({ token, to: friend, amount: 5_000_000n, feePayer: true } as never)
+  .transferSync({ token, to: friend, amount: money.units(5_000_000n), feePayer: true } as never)
   .then(() => 'went through')
   .catch((error: Error) => error.message.split('\n')[0])
 expect(over !== 'went through', 'the chain should refuse a spend over the limit')
@@ -516,7 +527,7 @@ const linked = await call<{
   body: JSON.stringify({
     label: 'Ren Card',
     key_id: cardKey,
-    limit: '1.20',
+    limit: $('1.20'),
     expires_at: new Date(Date.now() + 90 * 86_400_000).toISOString(),
   }),
 })
@@ -553,7 +564,7 @@ ok(
 )
 
 step('A shop charges $1.00; the card pays it in one tap')
-const cardShop = newCustomer().address
+const cardShop = money.someone(newCustomer().address)
 const opened = await call<{ secret_key?: string; key?: string }>('/v1/merchants', {
   method: 'POST',
   body: JSON.stringify({ name: 'Card Test Kitchen', settlement_address: cardShop, country: 'NG' }),
@@ -565,7 +576,7 @@ const charge = await call<{ id: string; amount: string; pay_to: Address; memo: H
   {
     method: 'POST',
     token: shopKey,
-    body: JSON.stringify({ amount: '1.00', currency: 'OUSD', reference: 'Suya' }),
+    body: JSON.stringify({ amount: $('1.00'), currency: 'OUSD', reference: 'Suya' }),
   },
 )
 expect(charge.status === 201, `charge: ${JSON.stringify(charge.body)}`)
@@ -587,7 +598,7 @@ const tapped = Date.now()
 const { receipt: tapReceipt } = await till.token.transferSync({
   token,
   to: charge.body.pay_to,
-  amount: 1_000_000n,
+  amount: money.units(1_000_000n),
   memo: charge.body.memo,
   feePayer: true,
 } as never)
@@ -604,13 +615,13 @@ step('$0.50 more is over what the card has left today ($0.20): Tempo refuses it'
 const charge2 = await call<{ pay_to: Address; memo: Hex }>('/v1/payment_intents', {
   method: 'POST',
   token: shopKey,
-  body: JSON.stringify({ amount: '0.50', currency: 'OUSD', reference: 'Zobo' }),
+  body: JSON.stringify({ amount: $('0.50'), currency: 'OUSD', reference: 'Zobo' }),
 })
 const refusedTap = await till.token
   .transferSync({
     token,
     to: charge2.body.pay_to,
-    amount: 500_000n,
+    amount: money.units(500_000n),
     memo: charge2.body.memo,
     feePayer: true,
   } as never)
@@ -618,5 +629,16 @@ const refusedTap = await till.token
   .catch((error: Error) => error.message.split('\n')[0])
 expect(refusedTap !== 'went through', 'the chain should refuse a tap over the daily limit')
 ok(`refused: ${refusedTap}`)
+
+// Mainnet: what the owner has left goes home.
+await money.sweep(owner.address, async (to, amount) => {
+  const { receipt } = await wallet.token.transferSync({
+    token,
+    to,
+    amount,
+    feePayer: true,
+  } as never)
+  if (receipt.status !== 'success') throw new Error(`reverted: ${receipt.transactionHash}`)
+})
 console.log('\nAll keys checks passed.')
 process.exit(0)

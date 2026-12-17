@@ -1,5 +1,6 @@
 /**
- * Tempo T14 accounts, end to end on Tempo testnet, against a running Ren API (its faucet and relay).
+ * Tempo T14 accounts, end to end against a running Ren API (its faucet and relay). Against a mainnet
+ * API it moves a twentieth of each amount from Ren's test wallet and sweeps the rest home (e2e-money.ts).
  *
  *   1. A Ren wallet (one key) upgrades in place: its own key plus a backup, either approves alone.
  *      Same address, same balance, and an access key made before keeps working.
@@ -17,7 +18,7 @@ import { generatePrivateKey } from 'viem/accounts'
 import { writeContractSync } from 'viem/actions'
 import { Account, AccountConfig, Actions, createClient, P256, withRelay } from 'viem/tempo'
 import { publicClient } from '../chain.js'
-import { fund } from './customer-tempo.js'
+import { e2eMoney } from './e2e-money.js'
 
 const api = process.env.API_URL ?? 'http://localhost:4400'
 const step = (text: string) => console.log(`\n▸ ${text}`)
@@ -39,6 +40,8 @@ const health = (await (await fetch(`${api}/health`)).json()) as {
   settlement_token: { address: Address }
 }
 const token = getAddress(health.settlement_token.address)
+const money = await e2eMoney(api, 'accounts')
+const cents10 = money.units(100_000n)
 
 async function call<T>(path: string, body?: unknown): Promise<{ status: number; body: T }> {
   const response = await fetch(`${api}/v1${path}`, {
@@ -76,7 +79,7 @@ async function signIn(
 const clientFor = (account: unknown) =>
   createClient({
     account: account as never,
-    testnet: true,
+    testnet: money.testnet,
     feeToken: token,
     transport: withRelay(http(process.env.TEMPO_RPC_URL), http(`${api}/rpc/relay`)),
   })
@@ -102,14 +105,14 @@ async function pay(account: unknown, to: Address, amount: bigint) {
   }
 }
 
-const stranger = Account.fromSecp256k1(generatePrivateKey()).address
+const stranger = money.someone(Account.fromSecp256k1(generatePrivateKey()).address)
 
 // ── 1. Upgrade in place ─────────────────────────────────────────────────────────────────────
 
 step('A Ren wallet with test dollars: one key, as every wallet is today')
 const phone = Account.fromSecp256k1(generatePrivateKey())
 const address = phone.address
-await fund(api, address)
+await money.fund(address)
 const start = await balance(address)
 ok(`${address} has ${dollars(start)}`)
 
@@ -118,7 +121,7 @@ const allowancePk = P256.randomPrivateKey()
 const allowance = Account.fromP256(allowancePk, { access: address })
 const terms: KeyTerms = {
   token,
-  limit: 1_000_000n,
+  limit: money.units(1_000_000n),
   period: 86_400,
   expiry: Math.floor(Date.now() / 1000) + 7 * 86_400,
   payees: 'anyone',
@@ -201,19 +204,19 @@ const openAccount = (config: AccountConfig.Config, here: { address: Address }[])
 // ── 2. Paying after the upgrade ─────────────────────────────────────────────────────────────
 
 step('It pays as a configurable account, approved by the phone’s key')
-const paid = await pay(openAccount(v1, [phone]), stranger, 100_000n)
+const paid = await pay(openAccount(v1, [phone]), stranger, cents10)
 expect(paid.ok, `the payment failed: ${'why' in paid ? paid.why : ''}`)
-ok(`paid $0.10 in ${paid.ms} ms: ${paid.hash}`)
+ok(`paid ${dollars(cents10)} in ${paid.ms} ms: ${paid.hash}`)
 
 step('Its old single-key signature is refused: Tempo retired the root key')
-const old = await pay(phone, stranger, 100_000n)
+const old = await pay(phone, stranger, cents10)
 expect(!old.ok, 'Tempo took a payment signed the old way')
 ok(`refused: ${'why' in old ? old.why : ''}`)
 
 step('The allowance made before the upgrade still pays')
-const spent = await pay(allowance, stranger, 100_000n)
+const spent = await pay(allowance, stranger, cents10)
 expect(spent.ok, `the allowance failed: ${'why' in spent ? spent.why : ''}`)
-ok(`paid $0.10 with the allowance: ${spent.hash}`)
+ok(`paid ${dollars(cents10)} with the allowance: ${spent.hash}`)
 
 // ── 3. Lost phone ───────────────────────────────────────────────────────────────────────────
 
@@ -280,10 +283,10 @@ expect(lostIn.status === 403, `the lost phone still signed in to Ren: ${lostIn.s
 ok('Ren lets the new phone sign in, and refuses the lost one')
 
 step('The new phone pays; the lost phone’s key can’t')
-const fresh = await pay(openAccount(v2, [newPhone]), stranger, 100_000n)
+const fresh = await pay(openAccount(v2, [newPhone]), stranger, cents10)
 expect(fresh.ok, `the new phone couldn’t pay: ${'why' in fresh ? fresh.why : ''}`)
-ok(`new phone paid $0.10: ${fresh.hash}`)
-const lost = await pay(openAccount(v1, [phone]), stranger, 100_000n)
+ok(`new phone paid ${dollars(cents10)}: ${fresh.hash}`)
+const lost = await pay(openAccount(v1, [phone]), stranger, cents10)
 expect(!lost.ok, 'the lost phone still paid')
 ok(`lost phone refused: ${'why' in lost ? lost.why : ''}`)
 ok(`balance now ${dollars(await balance(address))} at the same address`)
@@ -299,7 +302,7 @@ const shared = Account.fromConfig({
   threshold: 2,
   salt,
 })
-await fund(api, shared.address)
+await money.fund(shared.address)
 ok(`${shared.address} (2 of 3) has ${dollars(await balance(shared.address))}`)
 const sharedConfig = shared.config as AccountConfig.Config
 
@@ -313,7 +316,7 @@ const nobody = Account.fromConfig({
 const relay = clientFor(nobody)
 const request = await relay.prepareTransactionRequest({
   account: nobody,
-  calls: [Actions.token.transfer.call({ token, to: stranger, amount: 250_000n })],
+  calls: [Actions.token.transfer.call({ token, to: stranger, amount: money.units(250_000n) })],
   feePayer: true,
 } as never)
 const [first, second] = members
@@ -332,7 +335,27 @@ const receipt = await relay.sendTransactionSync({
   signatures: [one, two],
 } as never)
 expect(receipt.status === 'success', 'the shared payment reverted')
-ok(`two of three approved: paid $0.25 ${receipt.transactionHash}`)
+ok(`two of three approved: paid ${dollars(money.units(250_000n))} ${receipt.transactionHash}`)
+
+// Mainnet: what's left in both goes home, signed the way each pays.
+await money.sweep(address, async (to, amount) => {
+  const home = await pay(openAccount(v2, [newPhone]), to, amount)
+  if (!home.ok) throw new Error(home.why)
+})
+await money.sweep(shared.address, async (to, amount) => {
+  const sweep = await relay.prepareTransactionRequest({
+    account: nobody,
+    calls: [Actions.token.transfer.call({ token, to, amount })],
+    feePayer: true,
+  } as never)
+  const signatures = await Promise.all(
+    [first, second].map((m) =>
+      relay.signTransaction({ ...(sweep as object), account: m } as never),
+    ),
+  )
+  const swept = await relay.sendTransactionSync({ ...(sweep as object), signatures } as never)
+  if (swept.status !== 'success') throw new Error(`reverted: ${swept.transactionHash}`)
+})
 
 console.log('\nAll T14 account checks passed.')
 process.exit(0)

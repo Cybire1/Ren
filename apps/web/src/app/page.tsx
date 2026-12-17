@@ -98,8 +98,8 @@ function Qa({ q, open, children }: { q: string; open?: boolean; children: ReactN
 
 export default async function Home() {
   const signedIn = Boolean(await getSession())
-  // Live on mainnet is Ren on Monad's claim; a Tempo build is on Tempo's test network.
-  const mainnet = !onTempo && process.env.KOVA_NETWORK === 'mainnet'
+  // The network this deployment runs on: renpay.app is Ren on Tempo mainnet.
+  const mainnet = process.env.KOVA_NETWORK === 'mainnet'
   const login = signedIn ? 'Open Ren' : 'Log in'
   const dollar = onTempo ? 'OUSD' : 'AUSD'
   const zone = zoneSite()
@@ -580,8 +580,8 @@ export default async function Home() {
             <span className="ktag rv">Yours to read</span>
             <h2 className="rv d1">Dollars, shown in your own money.</h2>
             <p className="lede rv d2">
-              Ren holds dollars. Pick the currency you think in, and every balance and price shows
-              in it.
+              Your balance is in dollars, and only you can withdraw it. Pick the currency you think
+              in, and every balance and price shows in it.
             </p>
             <div className="tabs rv d3" role="tablist">
               <button
@@ -870,7 +870,8 @@ export default async function Home() {
                 <div>
                   <b>The quickest answer</b>
                   <span>
-                    <a href="/wallet">Open the wallet</a> and try it. Test dollars are free.
+                    <a href="/wallet">Open the wallet</a> and try it.
+                    {mainnet ? null : ' Test dollars are free.'}
                   </span>
                 </div>
               </div>
@@ -943,7 +944,7 @@ export default async function Home() {
       </main>
 
       <SiteFooter chain={chainName} mainnet={mainnet} />
-      <HomeMotion />
+      <HomeMotion mainnet={mainnet} />
     </div>
   )
 }

@@ -8,13 +8,16 @@
  *   4. Tobi approves on his; that's two, and it goes. Ren reads it on Tempo and marks it sent.
  *
  *   pnpm --filter @kova/api shared:e2e        (API_URL, default http://localhost:4400)
+ *
+ * Against a mainnet API it moves a twentieth of each amount from Ren's test wallet (e2e-money.ts),
+ * pays it back instead of a stranger, and sweeps what's left in the shared wallet home.
  */
 import { moneyActionMessage } from '@kova/tempo'
 import { type Address, getAddress, type Hex, http } from 'viem'
 import { generatePrivateKey } from 'viem/accounts'
 import { Account, AccountConfig, Actions, createClient, withRelay } from 'viem/tempo'
 import { publicClient } from '../chain.js'
-import { fund } from './customer-tempo.js'
+import { e2eMoney } from './e2e-money.js'
 
 const api = process.env.API_URL ?? 'http://localhost:4400'
 const step = (text: string) => console.log(`\n▸ ${text}`)
@@ -30,6 +33,7 @@ const health = (await (await fetch(`${api}/health`)).json()) as {
   settlement_token: { address: Address }
 }
 const token = getAddress(health.settlement_token.address)
+const money = await e2eMoney(api, 'shared')
 
 async function call<T>(path: string, body?: unknown): Promise<{ status: number; body: T }> {
   const response = await fetch(`${api}/v1${path}`, {
@@ -76,7 +80,7 @@ const fromStored = (v: unknown): unknown =>
 const relayed = (account: unknown) =>
   createClient({
     account: account as never,
-    testnet: true,
+    testnet: money.testnet,
     feeToken: token,
     transport: withRelay(http(process.env.TEMPO_RPC_URL), http(`${api}/rpc/relay`)),
   })
@@ -133,7 +137,7 @@ const address = rent.address as Address
 ok(`ready at ${address}`)
 
 step('It takes test dollars at once')
-await fund(api, address)
+await money.fund(address)
 ok('funded')
 
 const view = (await call<{ config: AccountConfig.Rpc }>(`/wallets/${address}/account`)).body
@@ -150,12 +154,16 @@ const asAccount = (here: Key[]) =>
   } as never)
 expect(asAccount([]).address.toLowerCase() === address.toLowerCase(), 'the derived address differs')
 
-step('Mia proposes $0.50 to a stranger, approving on her device')
-const stranger = Account.fromSecp256k1(generatePrivateKey()).address
+step(`Mia proposes $${money.usd('0.50')} to a stranger, approving on her device`)
+const stranger = money.someone(Account.fromSecp256k1(generatePrivateKey()).address)
+const half = money.units(500_000n)
+const strangerHad = (
+  await Actions.token.getBalance(publicClient as never, { account: stranger, token })
+).amount
 const nobody = asAccount([])
 const request = await relayed(nobody).prepareTransactionRequest({
   account: nobody,
-  calls: [Actions.token.transfer.call({ token, to: stranger, amount: 500_000n })],
+  calls: [Actions.token.transfer.call({ token, to: stranger, amount: half })],
   feePayer: true,
   nonceKey: BigInt(`0x${crypto.randomUUID().replaceAll('-', '')}`),
 } as never)
@@ -204,8 +212,29 @@ const { amount } = await Actions.token.getBalance(publicClient as never, {
   account: stranger,
   token,
 })
-expect(amount === 500_000n, 'the stranger didn’t get $0.50')
-ok('Ren read it on Tempo; the stranger has $0.50')
+expect(amount - strangerHad === half, `the stranger didn’t get $${money.usd('0.50')}`)
+ok(`Ren read it on Tempo; the stranger has $${money.usd('0.50')} more`)
+
+// Mainnet: what's left goes home, approved by Mia and Tobi as any payment from it is.
+await money.sweep(address, async (to, amount) => {
+  const sweep = await relayed(nobody).prepareTransactionRequest({
+    account: nobody,
+    calls: [Actions.token.transfer.call({ token, to, amount })],
+    feePayer: true,
+    nonceKey: BigInt(`0x${crypto.randomUUID().replaceAll('-', '')}`),
+  } as never)
+  const both = await Promise.all(
+    [mia, tobi].map((key) =>
+      relayed(nobody).signTransaction({ ...(sweep as object), account: key } as never),
+    ),
+  )
+  const swept = await relayed(nobody).sendTransactionSync({
+    ...(sweep as object),
+    account: nobody,
+    signatures: both,
+  } as never)
+  if (swept.status !== 'success') throw new Error(`reverted: ${swept.transactionHash}`)
+})
 
 console.log('\nAll shared wallet checks passed.')
 process.exit(0)
