@@ -3,7 +3,7 @@ import { decodeMemo } from '@kova/tempo'
 import { and, eq, isNull } from 'drizzle-orm'
 import type { Address, Hash, Hex, TransactionReceipt } from 'viem'
 import { kit, publicClient } from '../chain.js'
-import { db } from '../db.js'
+import { db, isUniqueViolation } from '../db.js'
 import { KovaError } from '../errors.js'
 import { encodeId } from '../ids.js'
 import { findIntentByMemo, type PaymentIntent } from './intents.js'
@@ -30,7 +30,7 @@ export async function settleFromReceipt(
   const existing = await db.query.payments.findFirst({
     where: eq(schema.payments.txHash, receipt.transactionHash),
   })
-  if (existing) return { status: existing.status as SettleResult['status'], paymentId: existing.id }
+  if (existing) return resultOf(existing)
 
   // Find the intent this transaction claims to pay, from the Kova memo it carries.
   const intent = await findIntentForReceipt(receipt)
@@ -53,8 +53,9 @@ export async function settleFromReceipt(
   const paymentId = uuidv7()
   const now = new Date()
 
+  let booked: boolean
   try {
-    await recordPayment(intent, receipt, {
+    booked = await recordPayment(intent, receipt, {
       paymentId,
       status,
       payer: verdict.payer ?? '0x',
@@ -70,9 +71,10 @@ export async function settleFromReceipt(
       where: eq(schema.payments.txHash, receipt.transactionHash),
     })
     if (!winner) throw error
-    return { status: winner.status as SettleResult['status'], paymentId: winner.id }
+    return resultOf(winner)
   }
 
+  if (!booked) return { status: 'ignored', paymentId, reason: 'charge already paid' }
   afterPaid(intent.id, status)
   return { status, paymentId }
 }
@@ -99,10 +101,11 @@ export async function settleVerified(
   const existing = await db.query.payments.findFirst({
     where: eq(schema.payments.txHash, receipt.transactionHash),
   })
-  if (existing) return { status: existing.status as SettleResult['status'], paymentId: existing.id }
+  if (existing) return resultOf(existing)
   const paymentId = uuidv7()
+  let booked: boolean
   try {
-    await recordPayment(intent, receipt, {
+    booked = await recordPayment(intent, receipt, {
       paymentId,
       status: 'paid',
       payer,
@@ -115,12 +118,28 @@ export async function settleVerified(
       where: eq(schema.payments.txHash, receipt.transactionHash),
     })
     if (!winner) throw error
-    return { status: winner.status as SettleResult['status'], paymentId: winner.id }
+    return resultOf(winner)
   }
+  if (!booked) return { status: 'ignored', paymentId, reason: 'charge already paid' }
   afterPaid(intent.id, 'paid')
   return { status: 'paid', paymentId }
 }
 
+/** What an already-recorded transfer settled as. A duplicate settled nothing. */
+function resultOf(payment: { id: string; status: string }): SettleResult {
+  if (payment.status === 'duplicate')
+    return { status: 'ignored', paymentId: payment.id, reason: 'charge already paid' }
+  return { status: payment.status as SettleResult['status'], paymentId: payment.id }
+}
+
+/** A charge in one of these states has been settled: a later transfer for it books nothing. */
+const SETTLED = new Set(['paid', 'held'])
+
+/**
+ * Books a transfer against its charge, once per charge. Returns false when the charge was
+ * already settled by another transfer: then this one is kept only as a `duplicate` payment
+ * (money the shop received twice, to refund), with no second sale, ledger entry or webhook.
+ */
 async function recordPayment(
   intent: PaymentIntent,
   receipt: TransactionReceipt,
@@ -137,8 +156,35 @@ async function recordPayment(
     credentialId: string | null
     now: Date
   },
-) {
-  await db.transaction(async (tx) => {
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    // Two different transfers for one charge (a payer who paid twice, or a reverted retry) are
+    // told apart here. The lock makes concurrent settlements of the same charge take turns.
+    const [current] = await tx
+      .select({ status: schema.paymentIntents.status })
+      .from(schema.paymentIntents)
+      .where(eq(schema.paymentIntents.id, intent.id))
+      .for('update')
+    if (current && SETTLED.has(current.status)) {
+      await tx.insert(schema.payments).values({
+        id: paymentId,
+        intentId: intent.id,
+        txHash: receipt.transactionHash,
+        blockNumber: receipt.blockNumber,
+        payerAddress: payer,
+        credentialId,
+        amount: intent.amount,
+        tokenAddress: intent.tokenAddress,
+        status: status === 'paid' ? 'duplicate' : status,
+        gasUsed: receipt.gasUsed,
+        feePayerAddress: (receipt as { feePayer?: Address }).feePayer ?? receipt.from,
+        confirmedAt: null,
+      })
+      if (status === 'paid')
+        console.warn(`[settle] ${receipt.transactionHash} paid charge ${intent.id} a second time`)
+      return false
+    }
+
     await tx.insert(schema.payments).values({
       id: paymentId,
       intentId: intent.id,
@@ -213,14 +259,8 @@ async function recordPayment(
         currency: intent.currency,
       },
     })
+    return true
   })
-}
-
-/** Postgres's unique_violation, as postgres.js raises it or as Drizzle wraps it. */
-function isUniqueViolation(error: unknown): boolean {
-  const code = (e: unknown) =>
-    e && typeof e === 'object' && 'code' in e ? (e as { code?: unknown }).code : undefined
-  return code(error) === '23505' || code((error as { cause?: unknown } | null)?.cause) === '23505'
 }
 
 /**

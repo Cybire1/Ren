@@ -1,7 +1,7 @@
 import { schema } from '@kova/db'
 import { parseSignedAuthorization } from '@kova/monad'
 import { formatAmount } from '@kova/tempo'
-import { eq } from 'drizzle-orm'
+import { and, asc, eq, ne } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { type Address, isAddressEqual } from 'viem'
 import { z } from 'zod'
@@ -73,10 +73,11 @@ function serializeCheckout(intent: PaymentIntent, merchantName: string) {
   }
 }
 
-/** The payment that settled a charge, for a payer who just paid it. */
+/** The payment that settled a charge, for a payer who just paid it: never one that paid it again. */
 async function paymentOf(intent: PaymentIntent) {
   const payment = await db.query.payments.findFirst({
-    where: eq(schema.payments.intentId, intent.id),
+    where: and(eq(schema.payments.intentId, intent.id), ne(schema.payments.status, 'duplicate')),
+    orderBy: asc(schema.payments.createdAt),
   })
   return payment
     ? {

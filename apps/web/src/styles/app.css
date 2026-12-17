@@ -2144,6 +2144,57 @@ input:not([type="checkbox"]):not([type="hidden"]):not(.amount-ref),
   font-size: 0.9375rem;
 }
 
+/* A charge paid more than once: the extra money is the shop's to send back. */
+.paid-again {
+  border-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 7%, var(--surface));
+}
+
+.paid-again-note {
+  margin: 0;
+  padding: 0 1.5rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.paid-again-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 1rem 1.25rem 1.25rem;
+  list-style: none;
+}
+
+.paid-again-list li {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-radius: 1rem;
+  background: var(--surface);
+}
+
+.paid-again-list li > span:first-child {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.paid-again-list strong {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.paid-again-list .pill {
+  --pill-h: 2.75rem;
+  --pill-cap-size: 2.1rem;
+  --pill-pl: 1.1rem;
+  --pill-fs: 0.9375rem;
+  justify-self: start;
+}
+
 .reni-cheer-sm {
   width: 4.5rem;
   top: calc(4.53% - 4.5rem * 0.912 + 0.75rem);

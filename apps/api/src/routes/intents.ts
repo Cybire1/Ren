@@ -1,5 +1,6 @@
 import { schema } from '@kova/db'
-import { eq } from 'drizzle-orm'
+import { formatAmount } from '@kova/tempo'
+import { asc, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { requireApiKey } from '../auth.js'
@@ -60,13 +61,21 @@ export const intentRoutes = new Hono()
   /** One charge, with the transaction that paid it and the terminal that took it. */
   .get('/:id', async (c) => {
     const intent = await getIntent(c.get('merchant').id, intentUuid(c.req.param('id')))
-    const [payment, terminal, ussdCode] = await Promise.all([
-      db.query.payments.findFirst({ where: eq(schema.payments.intentId, intent.id) }),
+    const [payments, terminal, ussdCode] = await Promise.all([
+      db
+        .select()
+        .from(schema.payments)
+        .where(eq(schema.payments.intentId, intent.id))
+        .orderBy(asc(schema.payments.createdAt)),
       intent.terminalId
         ? db.query.terminals.findFirst({ where: eq(schema.terminals.id, intent.terminalId) })
         : undefined,
       tillCodeFor(intent).catch(() => null),
     ])
+    // The transfer that settled it, and any that paid it again after (services/settle.ts): the shop
+    // received those too, and sends them back.
+    const payment = payments.find((p) => p.status !== 'duplicate')
+    const again = payments.filter((p) => p.status === 'duplicate')
     return c.json({
       ...serializeIntent(intent),
       terminal: terminal ? { id: encodeId('terminal', terminal.id), name: terminal.name } : null,
@@ -84,6 +93,14 @@ export const intentRoutes = new Hono()
             explorer_url: kit.explorerTxUrl(payment.txHash as `0x${string}`),
           }
         : null,
+      paid_again: again.map((p) => ({
+        id: encodeId('payment', p.id),
+        amount: formatAmount(p.amount),
+        tx_hash: p.txHash,
+        payer: p.payerAddress,
+        created_at: p.createdAt.toISOString(),
+        explorer_url: kit.explorerTxUrl(p.txHash as `0x${string}`),
+      })),
     })
   })
   .post('/:id/cancel', async (c) => {

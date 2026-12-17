@@ -41,6 +41,9 @@ async function visitor(): Promise<Record<string, string>> {
   }
 }
 
+/** What people read when Ren's API can't be reached or answers with no message of its own. */
+const UNREACHABLE = 'Ren can’t be reached right now. Try again in a moment.'
+
 async function call<T>(path: string, init: RequestInit, key?: string): Promise<T> {
   const response = await fetch(`${baseUrl}${path}`, {
     ...init,
@@ -51,18 +54,16 @@ async function call<T>(path: string, init: RequestInit, key?: string): Promise<T
       ...init.headers,
     },
     cache: 'no-store',
+  }).catch((error: unknown) => {
+    console.error('[api] unreachable', path, error)
+    throw new ApiError(UNREACHABLE, 503)
   })
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>
   if (!response.ok) {
     const error = body.error as
       | { message?: string; code?: string; details?: Record<string, unknown> }
       | undefined
-    throw new ApiError(
-      error?.message ?? `Ren is unreachable (${response.status})`,
-      response.status,
-      error?.code,
-      error?.details,
-    )
+    throw new ApiError(error?.message ?? UNREACHABLE, response.status, error?.code, error?.details)
   }
   return body as T
 }
@@ -95,11 +96,14 @@ export function kovaPublic<T>(path: string, init: RequestInit = {}, key?: string
   return call<T>(path, init, key)
 }
 
+/** A sentence fit to show: Ren's own are short; a library's (multi-line, long) is not. */
+const isPlain = (message: string) => message.length <= 140 && !message.includes('\n')
+
 /** Route handler reply for a failed call, keeping 4xx statuses (401 lets the page sign out). */
 export function failure(error: unknown) {
   const status = error instanceof ApiError ? (error.status >= 500 ? 502 : error.status) : 502
   return Response.json(
-    { error: error instanceof Error ? error.message : 'Unknown error' },
+    { error: error instanceof Error && isPlain(error.message) ? error.message : UNREACHABLE },
     { status },
   )
 }
@@ -180,6 +184,15 @@ export interface PaymentDetail extends PaymentIntent {
     confirmed_at: string | null
     explorer_url: string
   } | null
+  /** Transfers that paid this charge again after it was paid: the shop received them, to send back. */
+  paid_again?: {
+    id: string
+    amount: string
+    tx_hash: string
+    payer: string
+    created_at: string
+    explorer_url: string
+  }[]
 }
 
 export interface IntentList {

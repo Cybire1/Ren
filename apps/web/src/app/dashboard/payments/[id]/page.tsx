@@ -42,6 +42,8 @@ export default async function PaymentPage(props: { params: Promise<{ id: string 
   const qr = open
     ? await qrSvg(payLink, { type: 'svg', margin: 0, color: { dark: '#0b1a1d', light: '#ffffff' } })
     : null
+  // The customer paid it again after it was paid (services/settle.ts): that money is the shop's to send back.
+  const again = p.paid_again ?? []
   const took = p.paid_at
     ? (new Date(p.paid_at).getTime() - new Date(p.created_at).getTime()) / 1000
     : null
@@ -57,6 +59,11 @@ export default async function PaymentPage(props: { params: Promise<{ id: string 
             at: p.status === 'expired' ? p.expires_at : undefined,
             state: 'off',
           },
+    ...again.map((a) => ({
+      label: `Paid again, ${usd(a.amount)}`,
+      at: a.created_at,
+      state: 'done' as const,
+    })),
   ]
 
   return (
@@ -74,13 +81,52 @@ export default async function PaymentPage(props: { params: Promise<{ id: string 
             </span>
             <p className="detail-amount">{usd(p.amount)}</p>
             <p className="detail-for">{p.reference ?? 'No note'}</p>
-            {took !== null && took < 3600 ? (
+            {took !== null && took >= 0 && took < 3600 ? (
               <p className="detail-took">
                 Paid {took < 60 ? `${took.toFixed(1)} seconds` : `${Math.round(took / 60)} minutes`}{' '}
                 after it was started
               </p>
             ) : null}
           </section>
+
+          {again.length ? (
+            <section className="card paid-again" aria-label="Paid again">
+              <div className="card-head">
+                <h2>{again.length === 1 ? 'Paid twice' : `Paid ${again.length + 1} times`}</h2>
+              </div>
+              <p className="paid-again-note">
+                The customer paid this charge again after it was paid, and that money is in your
+                wallet. Send {again.length === 1 ? 'it' : 'each'} back to where it came from.
+              </p>
+              <ul className="paid-again-list">
+                {again.map((a) => (
+                  <li key={a.id}>
+                    <span>
+                      <strong>{usd(a.amount)}</strong>
+                      <a className="textlink" href={a.explorer_url} target="_blank" rel="noreferrer">
+                        {stamp(a.created_at)} <Icon name="external" size={14} />
+                      </a>
+                    </span>
+                    <CopyField label="From" value={a.payer} />
+                    <Link
+                      className="pill"
+                      data-tone="coral"
+                      href={`/wallet/send/${a.payer}?${new URLSearchParams({
+                        amount: a.amount,
+                        name: 'Your customer',
+                        note: `Sent back: ${p.reference ?? 'paid twice'}`.slice(0, 80),
+                      })}`}
+                    >
+                      <span className="pill-label">Send it back</span>
+                      <span className="pill-cap">
+                        <Icon name="send" size={16} />
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
 
           <section className="card" aria-label="Timeline">
             <div className="card-head">
@@ -161,6 +207,7 @@ export default async function PaymentPage(props: { params: Promise<{ id: string 
               ) : null}
             </dl>
           </section>
+
         </div>
 
         <aside className="dash-side">
