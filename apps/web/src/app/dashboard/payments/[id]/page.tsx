@@ -103,7 +103,12 @@ export default async function PaymentPage(props: { params: Promise<{ id: string 
                   <li key={a.id}>
                     <span>
                       <strong>{usd(a.amount)}</strong>
-                      <a className="textlink" href={a.explorer_url} target="_blank" rel="noreferrer">
+                      <a
+                        className="textlink"
+                        href={a.explorer_url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
                         {stamp(a.created_at)} <Icon name="external" size={14} />
                       </a>
                     </span>
@@ -207,7 +212,6 @@ export default async function PaymentPage(props: { params: Promise<{ id: string 
               ) : null}
             </dl>
           </section>
-
         </div>
 
         <aside className="dash-side">
