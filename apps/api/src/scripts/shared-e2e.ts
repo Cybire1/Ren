@@ -12,7 +12,7 @@
  * Against a mainnet API it moves a twentieth of each amount from Ren's test wallet (e2e-money.ts),
  * pays it back instead of a stranger, and sweeps what's left in the shared wallet home.
  */
-import { moneyActionMessage } from '@kova/tempo'
+import { moneyActionMessage, walletSignInMessage } from '@kova/tempo'
 import { type Address, getAddress, type Hex, http } from 'viem'
 import { generatePrivateKey } from 'viem/accounts'
 import { Account, AccountConfig, Actions, createClient, withRelay } from 'viem/tempo'
@@ -35,14 +35,43 @@ const health = (await (await fetch(`${api}/health`)).json()) as {
 const token = getAddress(health.settlement_token.address)
 const money = await e2eMoney(api, 'shared')
 
-async function call<T>(path: string, body?: unknown): Promise<{ status: number; body: T }> {
+async function call<T>(
+  path: string,
+  body?: unknown,
+  token?: string,
+): Promise<{ status: number; body: T }> {
   const response = await fetch(`${api}/v1${path}`, {
     method: body === undefined ? 'GET' : 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
   return { status: response.status, body: (await response.json().catch(() => ({}))) as T }
 }
+
+/** Each person's sign-in at Ren, as their device keeps it: what lets them read their wallets. */
+const sessions = new Map<Address, string>()
+async function sessionOf(key: Key): Promise<string> {
+  const kept = sessions.get(key.address)
+  if (kept) return kept
+  const message = walletSignInMessage({
+    address: key.address,
+    issuedAt: new Date().toISOString(),
+    nonce: crypto.randomUUID().replaceAll('-', ''),
+  })
+  const signedIn = await call<{ token?: string }>(`/wallets/${key.address}/keys/sign-in`, {
+    message,
+    signature: await key.signMessage({ message }),
+  })
+  if (!signedIn.body.token) throw new Error(`sign-in: ${JSON.stringify(signedIn.body)}`)
+  sessions.set(key.address, signedIn.body.token)
+  return signedIn.body.token
+}
+
+/** Reads what only `key`'s wallet may see, signed in as it. */
+const read = async <T>(key: Key, path: string) => call<T>(path, undefined, await sessionOf(key))
 
 type Key = ReturnType<typeof Account.fromSecp256k1>
 async function signed(key: Key, action: string, detail: string) {
@@ -112,9 +141,11 @@ const made = await call<Shared>(`/wallets/${mia.address}/shared`, {
 })
 expect(made.status === 200, `make: ${JSON.stringify(made.body)}`)
 ok(`${made.body.id}, ${made.body.status}`)
-const invites = await call<{ invites: Shared[] }>(`/wallets/${tobi.address}/shared`)
+const unsigned = await call(`/wallets/${tobi.address}/shared`)
+expect(unsigned.status === 401, `read without sign-in: ${unsigned.status}`)
+const invites = await read<{ invites: Shared[] }>(tobi, `/wallets/${tobi.address}/shared`)
 expect(invites.body.invites.length === 1, 'Tobi has no invite')
-ok('Tobi sees his invite')
+ok('Tobi sees his invite once signed in; nobody else can read it')
 
 step('Tobi and Zara join with their own keys')
 for (const [key, name] of [
@@ -130,7 +161,7 @@ const ready = await call<Shared>(`/wallets/${mia.address}/shared/${made.body.id}
   ...(await signed(mia, 'shared-join', made.body.id)),
 })
 expect(ready.status === 409, 'Mia joined twice')
-const list = await call<{ wallets: Shared[] }>(`/wallets/${mia.address}/shared`)
+const list = await read<{ wallets: Shared[] }>(mia, `/wallets/${mia.address}/shared`)
 const rent = list.body.wallets[0]
 expect(rent?.status === 'ready' && rent.address, `not ready: ${JSON.stringify(list.body)}`)
 const address = rent.address as Address
@@ -184,9 +215,9 @@ expect(proposed.status === 200 && !proposed.body.ready, `propose: ${JSON.stringi
 ok('proposed; one approval of two')
 
 step('Tobi approves on his device: that’s two, and it goes')
-const detail = await call<{
+const detail = await read<{
   proposals: { id: string; request: Record<string, unknown> }[]
-}>(`/wallets/${tobi.address}/shared/${address}`)
+}>(tobi, `/wallets/${tobi.address}/shared/${address}`)
 const theirs = detail.body.proposals[0]
 expect(theirs?.id === proposed.body.id, 'Tobi doesn’t see it')
 const stored = fromStored(theirs.request) as object
