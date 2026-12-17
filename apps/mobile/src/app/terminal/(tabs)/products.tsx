@@ -368,7 +368,7 @@ function ProductRow({
             numberOfLines={1}
             color={item.category ? colors.ink : colors.muted}
           >
-            {item.category ?? '—'}
+            {item.category ?? 'No category'}
           </Txt>
           <Txt weight="semi" size={16} style={{ width: 100, textAlign: 'right' }}>
             {dollars(item.price)}

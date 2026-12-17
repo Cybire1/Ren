@@ -154,7 +154,7 @@ export default function Today() {
             ) : null}
             <View style={styles.stats}>
               <Stat label="Sales" value={String(count)} />
-              <Stat label="Average" value={count > 0 ? money(total / count) : '—'} />
+              <Stat label="Average" value={money(count > 0 ? total / count : 0)} />
               <Stat label="Card fees" value="$0.00" tone={colors.positive} />
             </View>
           </Sticker>

@@ -33,10 +33,13 @@ export function BalanceCard({
   balance,
   currency,
   fresh,
+  unread = false,
 }: {
   balance: bigint | null
   currency: DisplayCurrency
   fresh?: Fresh | null
+  /** The balance couldn't be read: with none known yet, the card says so instead of waiting. */
+  unread?: boolean
 }) {
   const { hideBalance, setHideBalance } = usePrefs()
   const usd = balance === null ? null : formatUsd(balance)
@@ -116,7 +119,13 @@ export function BalanceCard({
             >
               $
             </Txt>
-            <Breathe style={styles.waitBar} />
+            {unread ? (
+              <Txt size={14} color={SOFT} style={{ marginLeft: 8, alignSelf: 'center' }}>
+                Can’t reach Tempo. Pull to try again.
+              </Txt>
+            ) : (
+              <Breathe style={styles.waitBar} />
+            )}
           </View>
         ) : (
           <>

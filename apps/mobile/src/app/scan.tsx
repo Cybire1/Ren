@@ -3,7 +3,7 @@ import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import { router } from 'expo-router'
 import { useRef, useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Linking, Pressable, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { parseScanned, type Scanned } from '@/lib/links'
 import { colors } from '@/lib/theme'
@@ -142,7 +142,20 @@ export default function Scan() {
             <Txt size={15} color={colors.muted} style={styles.sheetBody}>
               It only looks for payment codes. Nothing is recorded.
             </Txt>
-            <PillButton label="Allow camera" icon="scan" onPress={() => void requestPermission()} />
+            {/* Once iOS has been told no, only Settings can turn the camera back on. */}
+            {permission.canAskAgain ? (
+              <PillButton
+                label="Allow camera"
+                icon="scan"
+                onPress={() => void requestPermission()}
+              />
+            ) : (
+              <PillButton
+                label="Open Settings"
+                icon="scan"
+                onPress={() => void Linking.openSettings()}
+              />
+            )}
           </>
         ) : (
           <>

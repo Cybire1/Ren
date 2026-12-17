@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import { useState } from 'react'
 import { Pressable, Share, StyleSheet, View } from 'react-native'
-import { chainName, settlementToken } from '@/lib/config'
+import { chainName, onTempo, settlementToken } from '@/lib/config'
 import { personLink } from '@/lib/links'
 import { colors } from '@/lib/theme'
 import { useWallet } from '@/lib/wallet'
@@ -52,7 +52,9 @@ export default function Receive() {
           </Txt>
         </Pressable>
         <Txt size={13} color={colors.onTint} style={{ textAlign: 'center', marginTop: 8 }}>
-          {chainName} address. Send only {settlementToken.symbol} on {chainName}.
+          {onTempo
+            ? `${chainName} address. Send ${settlementToken.symbol} to it; other dollars on ${chainName} show up too, ready to turn into ${settlementToken.symbol}.`
+            : `${chainName} address. Send only ${settlementToken.symbol} on ${chainName}.`}
         </Txt>
       </View>
       <View style={styles.footer}>

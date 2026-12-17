@@ -466,7 +466,9 @@ export function SendSheet({
               <Icon name="info" size={18} color={colors.danger} />
               <Txt weight="medium" size={14} color={colors.danger} style={{ flex: 1 }}>
                 {problem}
-                {/went through/i.test(problem) ? '' : ' Your money hasn’t moved.'}
+                {/went through|hasn’t moved|nothing (moved|left|was paid|changed)/i.test(problem)
+                  ? ''
+                  : ' Your money hasn’t moved.'}
               </Txt>
             </Animated.View>
           ) : null}

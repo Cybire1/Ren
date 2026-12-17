@@ -217,10 +217,10 @@ export default function PayCharge() {
               <View style={styles.stats}>
                 <Stat
                   label="Took"
-                  value={entry.ms ? `${(entry.ms / 1000).toFixed(1)} seconds` : '—'}
+                  value={entry.ms ? `${(entry.ms / 1000).toFixed(1)} seconds` : 'Not timed'}
                 />
                 <Stat label="Fee" value="$0.00" />
-                <Stat label="Left" value={balance === null ? '—' : formatUsd(balance)} />
+                <Stat label="Left" value={balance === null ? '…' : formatUsd(balance)} />
               </View>
             </Sticker>
           )}

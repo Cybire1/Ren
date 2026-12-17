@@ -139,6 +139,8 @@ interface Wallet {
   status: Status
   profile: Profile | null
   balance: bigint | null
+  /** The last balance read failed: Tempo didn't answer (the balance shows what it last was, if any). */
+  balanceUnread: boolean
   activity: Entry[]
   contacts: Contact[]
   arrival: Arrival | null
@@ -257,6 +259,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>('loading')
   const [profile, setProfile] = useState<Profile | null>(null)
   const [balance, setBalance] = useState<bigint | null>(null)
+  const [balanceUnread, setBalanceUnread] = useState(false)
   const [otherDollars, setOtherDollars] = useState<OtherHolding[]>([])
   const [activity, setActivity] = useState<Entry[]>([])
   const [savedContacts, setSavedContacts] = useState<Contact[]>([])
@@ -298,9 +301,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
           .catch(() => {})
       const latest = await getBalance(profile.address)
       setBalance(latest)
+      setBalanceUnread(false)
       void save(BALANCE, latest.toString())
     } catch (error) {
       // Offline: keep showing the last known balance.
+      setBalanceUnread(true)
       if (__DEV__) {
         const e = error as {
           shortMessage?: string
@@ -659,6 +664,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setActivity([])
     setProfile(next)
     setBalance(null)
+    setBalanceUnread(false)
     setStatus('ready')
     return next
   }, [])
@@ -832,6 +838,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     await remove(PROFILE, ACTIVITY, CONTACTS, CURSOR, BALANCE)
     setProfile(null)
     setBalance(null)
+    setBalanceUnread(false)
     setActivity([])
     setSavedContacts([])
     setStatus('none')
@@ -892,6 +899,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     await save(PROFILE, next)
     setProfile(next)
     setBalance(null)
+    setBalanceUnread(false)
     setStatus('ready')
   }, [])
 
@@ -973,6 +981,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     status,
     profile,
     balance,
+    balanceUnread,
     activity: shownActivity,
     contacts,
     arrival,

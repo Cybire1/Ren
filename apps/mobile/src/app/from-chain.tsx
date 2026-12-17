@@ -232,7 +232,7 @@ export default function FromChain() {
               color={colors.muted}
               style={{ marginTop: 12, lineHeight: 19, textAlign: 'center' }}
             >
-              Yours to keep: reuse it any time. Arrives as {sources?.arrives_as} in about 1–3
+              Yours to keep: reuse it any time. Arrives as {sources?.arrives_as} in about 1 to 3
               minutes. Ren charges nothing; the swap costs a small route fee.
             </Txt>
           </Animated.View>

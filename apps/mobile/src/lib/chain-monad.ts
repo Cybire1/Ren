@@ -29,6 +29,7 @@ import {
 import { monad, monadTestnet } from 'viem/chains'
 import { apiUrl, isTestnet, network, networkId } from './config'
 import { sealNote } from './notes-core'
+import { UNREACHABLE } from './problem'
 
 /** The dollar Kova settles in on Monad: AUSD, Agora's dollar. */
 const settlementToken = getToken(networkId, 'AUSD')
@@ -56,8 +57,7 @@ async function kova<T>(path: string, body?: unknown): Promise<T> {
         },
   )
   const json = (await response.json().catch(() => ({}))) as { error?: { message?: string } }
-  if (!response.ok)
-    throw new Error(json.error?.message ?? `Ren is unreachable (${response.status})`)
+  if (!response.ok) throw new Error(json.error?.message ?? UNREACHABLE)
   return json as T
 }
 

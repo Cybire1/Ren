@@ -33,6 +33,7 @@ import {
   groupTyped,
   localToUsd,
 } from '@/lib/money'
+import { plainProblem, UNREACHABLE } from '@/lib/problem'
 import { useShop } from '@/lib/shop'
 import { useStall } from '@/lib/stall'
 import { load, save } from '@/lib/storage'
@@ -137,9 +138,7 @@ export default function Till() {
         params: { id: sale.payment_intent.id, price: dollars(usd), usd },
       })
     } catch (error) {
-      setProblem(
-        error instanceof Error ? error.message : 'Ren is unreachable. Check the connection.',
-      )
+      setProblem(plainProblem(error, UNREACHABLE) ?? UNREACHABLE)
       void catalog.reload()
     } finally {
       setBusy(false)
@@ -544,9 +543,7 @@ function KeypadPanel({ bottom }: { bottom: number }) {
       setNote('')
       router.push({ pathname: '/terminal/[id]', params: { id: intent.id, price: label, usd } })
     } catch (error) {
-      setProblem(
-        error instanceof Error ? error.message : 'Ren is unreachable. Check the connection.',
-      )
+      setProblem(plainProblem(error, UNREACHABLE) ?? UNREACHABLE)
     } finally {
       setBusy(false)
     }

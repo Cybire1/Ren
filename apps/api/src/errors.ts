@@ -60,5 +60,8 @@ export function errorHandler(error: unknown, c: Context): Response {
       error.status as 400,
     )
   console.error('unhandled error', error)
-  return c.json({ error: { code: 'internal', message: 'Internal server error' } }, 500)
+  return c.json(
+    { error: { code: 'internal', message: 'Something went wrong at Ren. Try again in a moment.' } },
+    500,
+  )
 }

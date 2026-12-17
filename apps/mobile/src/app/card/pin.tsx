@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import { changePin, type KovaCard, listCards } from '@/lib/card'
+import { plainProblem, UNREACHABLE } from '@/lib/problem'
 import { colors } from '@/lib/theme'
 import { useWallet } from '@/lib/wallet'
 import { Reni } from '@/ui/art'
@@ -26,7 +27,7 @@ export default function ChangePin() {
       .then((list) =>
         setCard(list.data.find((c) => c.address.toLowerCase() === address?.toLowerCase()) ?? null),
       )
-      .catch(() => setProblem('Ren is unreachable. Try again in a moment.'))
+      .catch((e) => setProblem(plainProblem(e, UNREACHABLE) ?? UNREACHABLE))
   }, [profile, address])
 
   const save = async (next: string) => {

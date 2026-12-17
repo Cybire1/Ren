@@ -12,6 +12,7 @@ import {
   takeBack,
   turnOff,
 } from '@/lib/pocket'
+import { plainProblem, UNREACHABLE } from '@/lib/problem'
 import { colors } from '@/lib/theme'
 import { useWallet } from '@/lib/wallet'
 import { Icon } from '@/ui/Icon'
@@ -26,7 +27,7 @@ import { Chip, Header, PillButton, Rise, Screen, Sticker, TextLink, Txt } from '
 const CAPS = ['20', '50', '100']
 const TOP_UPS = ['5', '10', '20', '50']
 
-const usd = (text: string | null) => (text === null ? '—' : `$${Number(text).toFixed(2)}`)
+const usd = (text: string | null) => (text === null ? '…' : `$${Number(text).toFixed(2)}`)
 
 export default function Ussd() {
   const { profile, send, signMessage, balance } = useWallet()
@@ -40,7 +41,7 @@ export default function Ussd() {
       setPocket(await getPocket(profile.address))
       setError(null)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ren is unreachable.')
+      setError(plainProblem(e, UNREACHABLE) ?? UNREACHABLE)
     }
   }, [profile])
 

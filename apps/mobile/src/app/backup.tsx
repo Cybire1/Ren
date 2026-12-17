@@ -1,7 +1,7 @@
 import { useFocusEffect } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
-import { useCallback } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { useCallback, useState } from 'react'
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native'
 import { isAddressEqual } from 'viem'
 import type { SignerView } from '@/lib/account'
 import { webUrl } from '@/lib/config'
@@ -22,13 +22,47 @@ const when = (iso: string) =>
  */
 export default function Backup() {
   const { profile, account, refreshAccount } = useWallet()
+  // Tempo didn't answer when the app read who controls the wallet.
+  const [failed, setFailed] = useState(false)
+  const read = useCallback(async () => {
+    setFailed(!(await refreshAccount().catch(() => null)))
+  }, [refreshAccount])
   // Coming back from the browser after adding one: read who controls the wallet again.
   useFocusEffect(
     useCallback(() => {
-      void refreshAccount()
-    }, [refreshAccount]),
+      void read()
+    }, [read]),
   )
   if (!profile) return null
+  // Until Ren knows who controls the wallet, don't say whether it's backed up.
+  if (!account)
+    return (
+      <Screen>
+        <Header title="Backup" />
+        <View style={styles.waiting}>
+          {failed ? (
+            <>
+              <Txt weight="bold" size={18} style={{ textAlign: 'center' }}>
+                Your wallet didn’t open
+              </Txt>
+              <Txt size={14} color={colors.muted} style={{ textAlign: 'center', lineHeight: 20 }}>
+                Tempo didn’t answer. Nothing changed. Try again in a moment.
+              </Txt>
+              <PillButton
+                label="Try again"
+                icon="arrow"
+                onPress={() => {
+                  setFailed(false)
+                  void read()
+                }}
+              />
+            </>
+          ) : (
+            <ActivityIndicator color={colors.ink} />
+          )}
+        </View>
+      </Screen>
+    )
   const here = profile.signer ?? profile.address
   const backedUp = Boolean(account?.config) && account?.kind === 'personal'
 
@@ -154,6 +188,7 @@ function Signer({ signer, here, first }: { signer: SignerView; here: boolean; fi
 }
 
 const styles = StyleSheet.create({
+  waiting: { paddingTop: 140, paddingHorizontal: 28, alignItems: 'center', gap: 14 },
   body: { flexGrow: 1, paddingHorizontal: 20, paddingBottom: 40 },
   hero: {
     marginTop: 8,

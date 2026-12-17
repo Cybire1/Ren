@@ -25,6 +25,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { cardsLive, changeCard, type KovaCard, listCards, removeCard } from '@/lib/card'
 import { chainName, onTempo } from '@/lib/config'
 import type { KeyPaymentView, KeyView } from '@/lib/keys-state'
+import { plainProblem, UNREACHABLE } from '@/lib/problem'
 import { load as loadSaved, save } from '@/lib/storage'
 import { colors } from '@/lib/theme'
 import { isUnnamed, useWallet } from '@/lib/wallet'
@@ -41,7 +42,7 @@ const spring = { damping: 14, stiffness: 140 }
 
 /** Whole dollars without cents ($100), anything else with both digits ($3.20). */
 const dollars = (value: string | null) => {
-  if (value === null) return '—'
+  if (value === null) return '…'
   const n = Number(value)
   const cents = Number.isInteger(n) ? 0 : 2
   return `$${n.toLocaleString('en-US', { minimumFractionDigits: cents, maximumFractionDigits: cents })}`
@@ -76,7 +77,7 @@ function MonadCards() {
       setCards(list.data)
       setProblem(null)
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : 'Ren is unreachable.')
+      setProblem(plainProblem(error, UNREACHABLE) ?? UNREACHABLE)
     }
   }, [profile])
 
@@ -169,13 +170,25 @@ function TempoCards() {
   const insets = useSafeAreaInsets()
   const [selected, setSelected] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
 
+  // On focus: sign in once by itself, or refresh. Depends on the status and the (stable) actions,
+  // not the whole keys object, which changes on every refresh and would loop.
+  const { status, signInOnce, refresh } = keys
   useFocusEffect(
     useCallback(() => {
-      if (keys.status === 'signed-out') void keys.signIn().catch(() => {})
-      else if (keys.status === 'ready') void keys.refresh()
-    }, [keys]),
+      if (status === 'signed-out') void signInOnce().catch(() => {})
+      else if (status === 'ready') void refresh().catch(() => {})
+    }, [status, signInOnce, refresh]),
   )
+  const signIn = async () => {
+    setProblem(null)
+    try {
+      await keys.signIn()
+    } catch (error) {
+      setProblem(plainProblem(error, 'Your cards didn’t open. Try again.'))
+    }
+  }
 
   const cards = keys.given.filter(
     (k) => k.kind === 'card' && k.status !== 'revoked' && k.status !== 'pending',
@@ -209,6 +222,18 @@ function TempoCards() {
     return scroll(
       <View style={{ paddingTop: 160, alignItems: 'center' }}>
         <ActivityIndicator color={colors.ink} />
+      </View>,
+    )
+  // Signed out (a cancelled Face ID, or Ren didn't answer): ask, rather than say there's no card.
+  if (status === 'signed-out' && cards.length === 0)
+    return scroll(
+      <View style={{ paddingTop: 120, paddingHorizontal: 24, gap: 10 }}>
+        <PillButton label="Show your cards" icon="face" onPress={() => void signIn()} />
+        <Txt size={13} color={colors.muted} style={{ textAlign: 'center' }}>
+          Face ID signs you in. It moves no money.
+        </Txt>
+        {problem ? <Txt color={colors.danger}>{problem}</Txt> : null}
+        <DollarCardRow />
       </View>,
     )
   // The dollar card (app/dollar-card) sits under the Ren Card, whether or not there's one yet.
@@ -269,13 +294,19 @@ function TempoCardView({
   const [pending, setPending] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [taps, setTaps] = useState<KeyPaymentView[] | null>(null)
+  // The taps didn't load (and none had): say so, rather than "Nothing yet".
+  const [tapsFailed, setTapsFailed] = useState(false)
 
   useEffect(() => {
     let live = true
     keys
       .payments(card)
-      .then((list) => live && setTaps(list.filter((p) => p.status === 'paid').slice(0, 8)))
-      .catch(() => live && setTaps([]))
+      .then((list) => {
+        if (!live) return
+        setTaps(list.filter((p) => p.status === 'paid').slice(0, 8))
+        setTapsFailed(false)
+      })
+      .catch(() => live && setTapsFailed(true))
     return () => {
       live = false
     }
@@ -575,7 +606,11 @@ function TempoCardView({
           <Txt weight="semi" size={17}>
             Recent taps
           </Txt>
-          {taps === null ? (
+          {taps === null && tapsFailed ? (
+            <Txt size={14} color={colors.muted} style={{ marginTop: 6 }}>
+              Your taps didn’t load. Ren keeps trying.
+            </Txt>
+          ) : taps === null ? (
             <ActivityIndicator color={colors.ink} style={{ marginTop: 10 }} />
           ) : taps.length === 0 ? (
             <Txt size={14} color={colors.muted} style={{ marginTop: 6 }}>

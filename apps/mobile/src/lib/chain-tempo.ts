@@ -19,6 +19,7 @@ import { type Address, type Hash, type Hex, http, isAddressEqual, type LocalAcco
 import { Actions, createClient, withRelay } from 'viem/tempo'
 import type { NoteToSeal } from './chain-monad'
 import { apiUrl, isTestnet, network, networkId, settlementToken } from './config'
+import { UNREACHABLE } from './problem'
 import { directOrThroughRen } from './transport'
 
 /** Kova's fee-payer relay: payments and sends go through it so the payer never needs a gas token. */
@@ -59,8 +60,7 @@ async function kova<T>(path: string, body?: unknown): Promise<T> {
         },
   )
   const json = (await response.json().catch(() => ({}))) as { error?: { message?: string } }
-  if (!response.ok)
-    throw new Error(json.error?.message ?? `Ren is unreachable (${response.status})`)
+  if (!response.ok) throw new Error(json.error?.message ?? UNREACHABLE)
   return json as T
 }
 

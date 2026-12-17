@@ -14,6 +14,7 @@ import type { Address, Hex } from 'viem'
 import { apiUrl, chainName } from '@/lib/config'
 import { applyKey, formatUsd, groupTyped, type Key, toBase } from '@/lib/money'
 import { loadNairaRecents, NAIRA_RECENTS, type NairaRecent, recentKey } from '@/lib/naira-recents'
+import { UNREACHABLE } from '@/lib/problem'
 import { useSessionCovers } from '@/lib/session'
 import { colors, fonts } from '@/lib/theme'
 import { useWallet } from '@/lib/wallet'
@@ -60,8 +61,7 @@ async function nairaApi<T>(
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
   })
   const body = (await response.json().catch(() => ({}))) as { error?: { message?: string } }
-  if (!response.ok)
-    throw new Error(body.error?.message ?? `Ren is unreachable (${response.status})`)
+  if (!response.ok) throw new Error(body.error?.message ?? UNREACHABLE)
   return body as T
 }
 

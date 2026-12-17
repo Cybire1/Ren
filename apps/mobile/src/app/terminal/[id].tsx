@@ -154,7 +154,7 @@ export default function CustomerDisplay() {
         <View style={{ paddingHorizontal: 20 }}>
           <Sticker radius={26}>
             <View style={styles.stats}>
-              <Stat label="Took" value={tookMs ? `${(tookMs / 1000).toFixed(1)}s` : '—'} />
+              <Stat label="Took" value={tookMs ? `${(tookMs / 1000).toFixed(1)}s` : 'Not timed'} />
               <Stat label="Card fees" value="$0.00" />
               <Stat
                 label="Time"

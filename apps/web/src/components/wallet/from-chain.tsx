@@ -169,8 +169,8 @@ export function FromChain() {
             </span>
           </button>
           <p className="w-fine w-center">
-            Yours to keep: reuse it any time. Arrives as {sources?.arrives_as} in about 1–3 minutes.
-            Ren charges nothing; the swap costs a small route fee.
+            Yours to keep: reuse it any time. Arrives as {sources?.arrives_as} in about 1 to 3
+            minutes. Ren charges nothing; the swap costs a small route fee.
           </p>
         </div>
       ) : null}

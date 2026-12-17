@@ -145,7 +145,7 @@ export function OverviewLive({
           </li>
           <li>
             <span>Average</span>
-            <strong>{count ? usd(average) : '—'}</strong>
+            <strong>{usd(average)}</strong>
           </li>
           <li>
             <span>Card fees</span>

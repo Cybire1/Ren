@@ -10,7 +10,7 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { getSummary } from '@/lib/api'
-import { chainName, isTestnet, onTempo } from '@/lib/config'
+import { chainName, isTestnet, onTempo, settlementToken } from '@/lib/config'
 import { formatUsd } from '@/lib/money'
 import { usePrefs } from '@/lib/prefs'
 import { useStall } from '@/lib/stall'
@@ -42,7 +42,7 @@ const FRESH_MS = 120_000
  * a first-run Home instead: an honest $0.00, Reni, and three things to try.
  */
 export default function Home() {
-  const { profile, balance, activity, contacts, refresh } = useWallet()
+  const { profile, balance, balanceUnread, activity, contacts, refresh } = useWallet()
   const insets = useSafeAreaInsets()
   const [refreshing, setRefreshing] = useState(false)
   const fresh = useFresh(activity)
@@ -114,6 +114,7 @@ export default function Home() {
         <>
           <BalanceCard
             balance={balance}
+            unread={balanceUnread}
             currency={profile.currency}
             fresh={fresh ? { id: fresh.id, line: freshLine(fresh) } : null}
           />
@@ -152,7 +153,7 @@ export default function Home() {
                 <Txt size={13} color={colors.onTint}>
                   {isTestnet
                     ? `$5 a day, free on ${chainName} testnet. Arrives in about a second.`
-                    : 'From a card or a bank transfer.'}
+                    : addMoneyLine}
                 </Txt>
               </View>
               <View style={styles.noticeCta}>
@@ -307,7 +308,7 @@ function useFresh(activity: Entry[]) {
 
 function freshLine(entry: Entry): Fresh['line'] {
   const amount = formatUsd(BigInt(entry.amount), { sign: true })
-  if (entry.kind === 'added') return `${amount} test dollars, just now`
+  if (entry.kind === 'added') return `${amount} ${isTestnet ? 'test dollars' : 'added'}, just now`
   const from = isUnnamed(entry.name) ? entry.name : entry.name.split(' ')[0]
   return `${amount} from ${from}, just now`
 }
@@ -351,12 +352,17 @@ function PayTile() {
   )
 }
 
+/** How money gets in off testnet: Ren on Tempo takes dollars sent to its address until card and bank top-ups open. */
+const addMoneyLine = onTempo
+  ? `Send ${settlementToken.symbol} on ${chainName} to your address.`
+  : 'From a card or a bank transfer.'
+
 /** A new wallet's first three things: money in, a payment, a friend. Each opens the real screen. */
 function FirstSteps() {
   const steps = [
     {
       title: isTestnet ? 'Add test dollars' : 'Add money',
-      line: isTestnet ? `$5 a day, free on ${chainName} testnet` : 'From a card or a bank transfer',
+      line: isTestnet ? `$5 a day, free on ${chainName} testnet` : addMoneyLine,
       go: () => router.push('/add-money'),
     },
     {

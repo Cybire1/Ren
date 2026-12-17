@@ -1,4 +1,5 @@
 import { apiUrl, passkeyDomain, webUrl } from './config'
+import { UNREACHABLE } from './problem'
 
 /**
  * The Kova API, from both sides of a payment.
@@ -51,8 +52,7 @@ async function request<T>(path: string, init: RequestInit & { auth?: Auth } = {}
   })
   const body = (await response.json().catch(() => ({}))) as { error?: { message?: string } }
   if (auth && key && response.status === 401) revoked[auth]?.()
-  if (!response.ok)
-    throw new Error(body.error?.message ?? `Ren is unreachable (${response.status})`)
+  if (!response.ok) throw new Error(body.error?.message ?? UNREACHABLE)
   return body as T
 }
 

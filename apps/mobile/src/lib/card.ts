@@ -27,6 +27,7 @@ import {
 import { generatePrivateKey } from 'viem/accounts'
 import { currentDeviceKey } from './api'
 import { apiUrl, networkId, onTempo } from './config'
+import { UNREACHABLE } from './problem'
 
 /**
  * The Ren Card from the phone's side.
@@ -77,11 +78,7 @@ async function call<T>(path: string, init: RequestInit & { device?: boolean } = 
     error?: { message?: string; details?: Record<string, unknown> }
   }
   if (!response.ok)
-    throw new CardError(
-      body.error?.message ?? `Ren is unreachable (${response.status})`,
-      response.status,
-      body.error?.details,
-    )
+    throw new CardError(body.error?.message ?? UNREACHABLE, response.status, body.error?.details)
   return body as T
 }
 

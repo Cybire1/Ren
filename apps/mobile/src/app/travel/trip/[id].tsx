@@ -15,6 +15,7 @@ import {
 import QRCode from 'react-native-qrcode-svg'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { getTrip, payLinkFor, type Trip, type TripShare } from '@/lib/api'
+import { plainProblem, UNREACHABLE } from '@/lib/problem'
 import { colors, palette } from '@/lib/theme'
 import { clock, day, useTravel } from '@/lib/travel'
 import { Flyer, Reni } from '@/ui/art'
@@ -61,7 +62,7 @@ export default function TripScreen() {
         if (next.status === 'awaiting_payment' || next.status === 'booking')
           timer = setTimeout(load, 3000)
       } catch (error) {
-        if (live) setProblem(error instanceof Error ? error.message : 'Ren is unreachable.')
+        if (live) setProblem(plainProblem(error, UNREACHABLE) ?? UNREACHABLE)
       }
     }
     void load()
