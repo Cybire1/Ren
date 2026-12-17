@@ -64,7 +64,9 @@ export async function walletHistory(
           logIndex: t.logIndex,
           blockNumber: log?.blockNumber ?? to,
           nonce: t.memo,
-          createdAt: now,
+          // When it happened: Tempo's logs carry their block's time. The read's time is only a
+          // stand-in for an RPC that leaves it out.
+          createdAt: log?.blockTimestamp ? new Date(Number(log.blockTimestamp) * 1000) : now,
         } as TransferRow)
       }
     }
