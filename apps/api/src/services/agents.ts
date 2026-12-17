@@ -45,6 +45,8 @@ const APPROVAL_TTL_MS = 60 * 60_000
 /** What a paid response may weigh, as handed back to the agent. */
 const MAX_BODY_BYTES = 512 * 1024
 const FETCH_TIMEOUT_MS = 25_000
+/** Ren's client ID in MPP attribution memos: keccak256('ren')[0..10] marks a payment as Ren's. */
+export const MPP_CLIENT_ID = 'ren'
 
 // ── Who's asking ────────────────────────────────────────────────────────────────────────────
 
@@ -415,6 +417,9 @@ export async function agentFetch(
         account: agentAccount(row),
         getClient: () => agentClient(row) as never,
         expectedChainId: network.chainId,
+        // Ren's fingerprint in each payment's attribution memo, so Tempo can count on chain what
+        // agents pay through Ren keys (when the service leaves the memo to the client).
+        clientId: MPP_CLIENT_ID,
       }),
     ],
     polyfill: false,

@@ -9,6 +9,9 @@
  *
  *   pnpm --filter @kova/api keys:e2e        (API_URL, default http://localhost:4400)
  *
+ * With WEB_URL (Ren's site, e.g. http://localhost:3005), the agent pays the shop's charge at the
+ * site's address, /mpp/charges/:id, as an agent outside Ren would; otherwise at the API's.
+ *
  * Against a mainnet API it moves a twentieth of each amount from Ren's test wallet, pays it back
  * instead of strangers and shops, and sweeps the rest home (e2e-money.ts).
  */
@@ -27,10 +30,12 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { Hono } from 'hono'
 import { Mppx, tempo } from 'mppx/server'
+import { Attribution } from 'mppx/tempo'
 import { PublicKey, Signature } from 'ox'
-import { type Address, getAddress, type Hex, hexToNumber, slice } from 'viem'
+import { type Address, getAddress, type Hex, hexToNumber, parseEventLogs, slice } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { Account, Actions, WebCryptoP256 } from 'viem/tempo'
+import { Abis, Account, Actions, WebCryptoP256 } from 'viem/tempo'
+import { publicClient } from '../chain.js'
 import { newCustomer, walletFor } from './customer-tempo.js'
 import { e2eMoney } from './e2e-money.js'
 
@@ -306,12 +311,23 @@ const mppShop = await call<{ secret_key?: string; key?: string }>('/v1/merchants
   }),
 })
 const mppShopKey = mppShop.body.secret_key ?? mppShop.body.key
-const mppCharge = await call<{ id: string }>('/v1/payment_intents', {
+const mppCharge = await call<{ id: string; mpp_url: string | null }>('/v1/payment_intents', {
   method: 'POST',
   token: mppShopKey,
   body: JSON.stringify({ amount: $('0.30'), currency: 'OUSD', reference: 'Akara' }),
 })
 expect(mppCharge.status === 201, `mpp charge: ${JSON.stringify(mppCharge.body)}`)
+const mppUrl = mppCharge.body.mpp_url
+expect(
+  mppUrl?.endsWith(`/mpp/charges/${mppCharge.body.id}`),
+  `the charge names no MPP address: ${mppUrl}`,
+)
+// The realm of Ren's challenges is the host of the address the charge names (renpay.app).
+const realm = new URL(mppUrl as string).hostname
+const web = process.env.WEB_URL?.replace(/\/$/, '')
+const payAt = web
+  ? `${web}/mpp/charges/${mppCharge.body.id}`
+  : `${api}/v1/mpp/charges/${mppCharge.body.id}`
 const viaMpp = await call<{
   status: string
   payment: { tx_hash: string } | null
@@ -320,16 +336,32 @@ const viaMpp = await call<{
 }>('/v1/agent/fetch', {
   method: 'POST',
   token: agentToken,
-  body: JSON.stringify({
-    url: `${api}/v1/mpp/charges/${mppCharge.body.id}`,
-    method: 'POST',
-    max_amount: $('0.50'),
-  }),
+  body: JSON.stringify({ url: payAt, method: 'POST', max_amount: $('0.50') }),
 })
 expect(viaMpp.body.status === 'paid', `mpp charge pay: ${JSON.stringify(viaMpp.body)}`)
 const mppStatus = (await call<{ status: string }>(`/v1/checkout/${mppCharge.body.id}`)).body.status
 expect(mppStatus === 'paid', `the charge should be paid, is ${mppStatus}`)
-ok(`paid over MPP (${viaMpp.body.payment?.tx_hash}); the shop’s charge is ${mppStatus}`)
+ok(`paid at ${payAt} (${viaMpp.body.payment?.tx_hash}); the shop’s charge is ${mppStatus}`)
+
+// Tempo can count it: the transfer's memo names Ren's realm and, as the payer's client, Ren.
+const paidTx = viaMpp.body.payment?.tx_hash as Hex
+const [withMemo] = parseEventLogs({
+  abi: Abis.tip20,
+  eventName: 'TransferWithMemo',
+  logs: (await publicClient.getTransactionReceipt({ hash: paidTx })).logs,
+})
+const memo = withMemo?.args.memo as Hex | undefined
+const ours = Attribution.decode(
+  Attribution.encode({ challengeId: '-', clientId: 'ren', serverId: realm }),
+)
+const read = memo ? Attribution.decode(memo) : null
+expect(read !== null, `the payment carries no MPP attribution memo: ${memo}`)
+expect(Attribution.verifyServer(memo as Hex, realm), `the memo names another realm than ${realm}`)
+expect(
+  read?.clientFingerprint === ours?.clientFingerprint,
+  `the memo names another client: ${read?.clientFingerprint}`,
+)
+ok(`its memo names realm ${realm} and client “ren”: ${memo}`)
 
 // ── The owner stops it ─────────────────────────────────────────────────────────────────────
 
