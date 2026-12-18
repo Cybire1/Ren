@@ -4,9 +4,10 @@ import { router } from 'expo-router'
 import { useState } from 'react'
 import { type ColorValue, Pressable, StyleSheet, TextInput, View } from 'react-native'
 import type { KeyPaymentView, KeyView } from '@/lib/keys-state'
-import { colors, fonts, pair } from '@/lib/theme'
+import { colors, fonts } from '@/lib/theme'
 import { useWallet } from '@/lib/wallet'
-import { Reni } from './art'
+import { Avatar, Reni } from './art'
+import { Glyph } from './Glyph'
 import { Icon, type IconName } from './Icon'
 import { PillButton, Sticker, Txt } from './primitives'
 
@@ -199,6 +200,117 @@ export function KeyRow({
     </Pressable>
   )
 }
+
+/**
+ * One key, led by what it has left: the amount left this day or week, a bar of it against the
+ * limit, and the limit and end date under the bar. A key that can't spend says why instead.
+ */
+export function KeyCard({ keyView: key }: { keyView: KeyView }) {
+  const off = key.status !== 'active' || ended(key)
+  const left = !off && key.remaining !== null
+  const kindLine = `${KIND[key.kind].noun} · until ${shortDate(key.expires_at)}`
+  return (
+    <Pressable
+      onPress={() => router.push({ pathname: '/keys/[id]', params: { id: key.id } })}
+      style={({ pressed }) => [
+        card.box,
+        off && { opacity: 0.7 },
+        pressed && { transform: [{ scale: 0.98 }] },
+      ]}
+      accessibilityRole="button"
+      accessibilityLabel={`${key.label}. ${standing(key)}`}
+    >
+      <View style={card.top}>
+        <KeyDisc k={key} />
+        <View style={{ flex: 1 }}>
+          <Txt weight="bold" size={15} numberOfLines={1}>
+            {key.label}
+          </Txt>
+          <Txt size={13} color={colors.muted} numberOfLines={1}>
+            {kindLine}
+          </Txt>
+        </View>
+        {key.status === 'pending' && key.kind === 'allowance' && key.holder ? (
+          <View style={[styles.chip, { backgroundColor: colors.coral }]}>
+            <Txt weight="bold" size={12} color={colors.dark}>
+              Switch on
+            </Txt>
+          </View>
+        ) : key.status === 'frozen' ? (
+          <View style={[styles.chip, card.frozen]}>
+            <Icon name="snow" size={12} color={colors.white} />
+            <Txt weight="bold" size={12} color={colors.white}>
+              Frozen
+            </Txt>
+          </View>
+        ) : (
+          <Icon name="chevron" size={18} color={colors.muted} />
+        )}
+      </View>
+      {left ? (
+        <>
+          <View style={card.left}>
+            <Txt weight="heavy" size={26} style={{ letterSpacing: -0.6 }}>
+              {dollars(key.remaining)}
+            </Txt>
+            <Txt weight="semi" size={14} color={colors.muted}>
+              {key.period === 'week' ? 'left this week' : 'left today'}
+            </Txt>
+          </View>
+          <View style={card.track}>
+            <View style={[card.fill, { width: `${Math.round(meter(key) * 100)}%` }]} />
+          </View>
+          <Txt size={13} color={colors.muted} style={{ marginTop: 8 }}>
+            of {plain(key.limit)} a {key.period}
+          </Txt>
+        </>
+      ) : (
+        <Txt size={13} color={colors.muted} style={{ marginTop: 12 }}>
+          {standing(key)}
+        </Txt>
+      )}
+    </Pressable>
+  )
+}
+
+/** A key's face: the person's avatar for an allowance they hold, otherwise its kind. */
+export function KeyDisc({ k, size = 40 }: { k: KeyView; size?: number }) {
+  if (k.kind === 'allowance' && k.holder)
+    return <Avatar name={k.holder_name ?? k.label} id={k.holder} size={size} />
+  return (
+    <View style={[card.disc, { width: size, height: size, borderRadius: size / 2 }]}>
+      <Glyph
+        name={k.kind === 'agent' ? 'agent' : k.kind === 'card' ? 'card' : 'person'}
+        size={Math.round(size * 0.52)}
+        color={colors.teal}
+        wash={0.3}
+      />
+    </View>
+  )
+}
+
+const card = StyleSheet.create({
+  box: {
+    padding: 14,
+    paddingBottom: 16,
+    borderRadius: 22,
+    borderWidth: 2,
+    borderColor: colors.line,
+    backgroundColor: colors.card,
+  },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  left: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 14 },
+  track: {
+    height: 8,
+    marginTop: 10,
+    borderRadius: 4,
+    backgroundColor: colors.sunken,
+    overflow: 'hidden',
+  },
+  fill: { height: 8, borderRadius: 4, backgroundColor: colors.teal },
+  frozen: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.chosen },
+  disc: { backgroundColor: colors.tealSoft, alignItems: 'center', justifyContent: 'center' },
+})
 
 export function Meter({ value, onInk }: { value: number; onInk?: boolean }) {
   return (
@@ -395,33 +507,6 @@ export function Snippet({ text, strong }: { text: string; strong?: boolean }) {
   )
 }
 
-export function KeysHero() {
-  return (
-    <View style={styles.hero}>
-      <View style={styles.heroLabel}>
-        <Icon name="lock" size={14} color={colors.onTint} />
-        <Txt weight="heavy" size={12} color={colors.onTint} style={{ letterSpacing: 1.2 }}>
-          WHO CAN SPEND
-        </Txt>
-      </View>
-      <Txt weight="heavy" size={24} style={{ marginTop: 8, paddingRight: 88, lineHeight: 28 }}>
-        Your dollars, your rules
-      </Txt>
-      <Txt
-        size={14}
-        color={colors.onTint}
-        style={{ marginTop: 6, paddingRight: 84, lineHeight: 20 }}
-      >
-        Give an AI agent or a person a key with its own limit. Tempo enforces every limit, and any
-        key freezes in one tap.
-      </Txt>
-      <View style={styles.heroReni} pointerEvents="none">
-        <Reni pose="key" size={96} />
-      </View>
-    </View>
-  )
-}
-
 const styles = StyleSheet.create({
   cardRow: {
     flexDirection: 'row',
@@ -517,18 +602,6 @@ const styles = StyleSheet.create({
   },
   mono: { flex: 1, fontFamily: 'Menlo', lineHeight: 18 },
   copy: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingTop: 1 },
-  hero: {
-    marginTop: 8,
-    padding: 18,
-    paddingBottom: 20,
-    borderRadius: 28,
-    borderWidth: 2,
-    borderColor: colors.line,
-    backgroundColor: colors.sand,
-    overflow: 'hidden',
-  },
-  heroLabel: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  heroReni: { position: 'absolute', right: 8, bottom: -10, transform: [{ rotate: '-6deg' }] },
 })
 
 /** Allowances this phone can spend, on Home: green, like money at rest. */
@@ -575,3 +648,120 @@ export function AllowanceCards() {
     </>
   )
 }
+
+/** "$20 a day", "$12.50 a week": a key's limit, without cents when it has none. */
+const plain = (value: string) => dollars(value).replace(/\.00$/, '')
+
+/**
+ * Keys on Home, further down: each key that can spend from this wallet, with what it has left
+ * this day or week. A payment an agent is waiting on shows higher up, as KeysCard.
+ */
+export function WhoCanSpend() {
+  const { keys } = useWallet()
+  if (!keys.available) return null
+  const live = keys.given.filter((k) => k.status === 'active' && !ended(k))
+  // With no keys yet, the Keys tile at the top of Home says so.
+  if (live.length === 0) return null
+  const shown = live.slice(0, 2)
+  const more = live.length - shown.length
+  return (
+    <Sticker
+      onPress={() => router.push('/keys')}
+      fill={colors.card}
+      radius={24}
+      style={{ marginTop: 28 }}
+      accessibilityLabel={`Who can spend. ${live.length} ${live.length === 1 ? 'key' : 'keys'}`}
+    >
+      <View style={home.keys}>
+        <View style={home.reni} pointerEvents="none">
+          <Reni pose="key" size={74} />
+        </View>
+        <Txt weight="bold" size={13} color={colors.muted}>
+          Keys
+        </Txt>
+        <Txt weight="heavy" size={20} style={home.title}>
+          Who can spend
+        </Txt>
+        {shown.map((k, i) => (
+          <HomeKey key={k.id} k={k} first={i === 0} />
+        ))}
+        {more > 0 ? (
+          <Txt weight="bold" size={13} color={colors.teal} style={home.more}>
+            {more} more
+          </Txt>
+        ) : null}
+      </View>
+    </Sticker>
+  )
+}
+
+function HomeKey({ k, first }: { k: KeyView; first: boolean }) {
+  const left = k.remaining !== null
+  return (
+    <View style={[home.key, !first && home.rule]}>
+      <View style={home.line}>
+        {k.kind === 'allowance' && k.holder ? (
+          <Avatar name={k.holder_name ?? k.label} id={k.holder} size={40} />
+        ) : (
+          <View style={home.disc}>
+            {k.kind === 'agent' || k.kind === 'card' ? (
+              <Glyph name={k.kind} size={21} color={colors.teal} wash={0.3} />
+            ) : (
+              <Icon name={KIND[k.kind].icon} size={18} color={colors.teal} />
+            )}
+          </View>
+        )}
+        <View style={{ flex: 1 }}>
+          <Txt weight="bold" size={15} numberOfLines={1}>
+            {k.label}
+          </Txt>
+          <Txt size={13} color={colors.muted}>
+            {plain(k.limit)} a {k.period}
+          </Txt>
+        </View>
+        {left ? (
+          <View style={{ alignItems: 'flex-end' }}>
+            <Txt weight="bold" size={15}>
+              {dollars(k.remaining)}
+            </Txt>
+            <Txt size={13} color={colors.muted}>
+              {k.period === 'week' ? 'left this week' : 'left today'}
+            </Txt>
+          </View>
+        ) : null}
+      </View>
+      {left ? (
+        <View style={home.track}>
+          <View style={[home.fill, { width: `${Math.round(meter(k) * 100)}%` }]} />
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
+const home = StyleSheet.create({
+  keys: { paddingTop: 18, paddingHorizontal: 16, paddingBottom: 8 },
+  reni: { position: 'absolute', right: 8, top: -4 },
+  title: { letterSpacing: -0.4, marginTop: 2, marginBottom: 6 },
+  more: { marginBottom: 12 },
+  key: { paddingTop: 12, paddingBottom: 14 },
+  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.rule },
+  line: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  disc: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.tealSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  track: {
+    height: 4,
+    marginTop: 10,
+    marginLeft: 52,
+    borderRadius: 2,
+    backgroundColor: colors.raised,
+    overflow: 'hidden',
+  },
+  fill: { height: 4, borderRadius: 2, backgroundColor: colors.teal },
+})
