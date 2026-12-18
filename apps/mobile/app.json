@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Ren",
-    "slug": "kova",
+    "slug": "ren",
     "scheme": "kova",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -97,9 +97,9 @@
         "root": "./src/app"
       },
       "eas": {
-        "projectId": "5ba42917-2a21-4f53-ac1f-cc3ab2c1f0e1"
+        "projectId": "bd15aa8c-30e5-43d9-9c91-abc86d083e9e"
       }
     },
-    "owner": "shaibuafeez"
+    "owner": "cybire"
   }
 }
