@@ -12,7 +12,14 @@ import {
   recoverMessageAddress,
 } from 'viem'
 import { z } from 'zod'
-import { feePayerAccount, feePayerAddress, kit, onTempo, settlementToken } from '../chain.js'
+import {
+  feePayerAccount,
+  feePayerAddress,
+  kit,
+  onTempo,
+  settlementToken,
+  treasuryAddress,
+} from '../chain.js'
 import { config } from '../config.js'
 import { db } from '../db.js'
 import { KovaError, notFound } from '../errors.js'
@@ -112,7 +119,8 @@ function serializeTransfer(row: TransferRow, shops: Shops = new Map(), notes: No
       config.KOVA_NETWORK === 'testnet' &&
       !row.nonce &&
       (kit.faucets.some((f) => f.toLowerCase() === row.fromAddress) ||
-        row.fromAddress === feePayerAddress?.toLowerCase()),
+        row.fromAddress === feePayerAddress?.toLowerCase() ||
+        row.fromAddress === treasuryAddress?.toLowerCase()),
     explorer_url: kit.explorerTxUrl(row.txHash as Hex),
     /** The sender's private note, sealed for the two of them: Ren can't read it. */
     note: notes.get(row.txHash) ?? null,

@@ -20,7 +20,7 @@ import { encodeMemo, formatAmount, type KeyTerms, keyLimits, keyScopes } from '@
 import { type Address, getAddress, type Hex } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { Actions } from 'viem/tempo'
-import { feePayerAddress, publicClient } from '../chain.js'
+import { publicClient, treasuryAddress } from '../chain.js'
 import {
   createFundingKey,
   fundingKeyOf,
@@ -50,8 +50,8 @@ const health = (await (await fetch(`${api}/health`)).json()) as {
 }
 const token = getAddress(health.settlement_token.address)
 const money = await e2eMoney(api, 'card-funding')
-expect(feePayerAddress, 'this API has no treasury (KOVA_FEE_PAYER_PRIVATE_KEY)')
-const treasury = getAddress(feePayerAddress)
+expect(treasuryAddress, 'this API has no treasury (KOVA_TREASURY_PRIVATE_KEY)')
+const treasury = getAddress(treasuryAddress)
 
 /** Sends with the key and says how Tempo answered: the hash of a success, or its refusal. */
 async function draw(row: KeyRow, to: Address, amount: bigint) {

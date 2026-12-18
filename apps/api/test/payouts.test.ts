@@ -34,7 +34,7 @@ vi.mock('../src/chain.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../src/chain.js')>()
   return {
     ...real,
-    feePayerAddress: '0x000000000000000000000000000000000000fee1',
+    treasuryAddress: '0x000000000000000000000000000000000000fee1',
     treasuryClient: {},
     sendFromTreasury: vi.fn(async (p: { to: string; amount: bigint; memo?: string }) => {
       if (tempo.failNextSend) {

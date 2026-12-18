@@ -42,6 +42,25 @@ export const feePayerAccount = config.KOVA_FEE_PAYER_PRIVATE_KEY
 export const feePayerAddress: Address | undefined = feePayerAccount?.address
 
 /**
+ * Ren's treasury (see KOVA_TREASURY_PRIVATE_KEY). On mainnet it must be a different key from the
+ * fee payer's; one that isn't is ignored, so the features that need a treasury stay off.
+ */
+const treasuryAccount = (() => {
+  if (!config.KOVA_TREASURY_PRIVATE_KEY)
+    return network.id === 'testnet' ? feePayerAccount : undefined
+  const account = privateKeyToAccount(config.KOVA_TREASURY_PRIVATE_KEY as `0x${string}`, {
+    nonceManager,
+  })
+  if (network.id === 'mainnet' && feePayerAddress && account.address === feePayerAddress) {
+    console.warn('[treasury] KOVA_TREASURY_PRIVATE_KEY is the fee payer’s key: ignored on mainnet')
+    return undefined
+  }
+  return account
+})()
+
+export const treasuryAddress: Address | undefined = treasuryAccount?.address
+
+/**
  * Traces every upstream RPC call when KOVA_TRACE_RPC is set. The relay's cost is mostly the
  * calls it makes on our behalf, and they are invisible without this.
  */
@@ -103,13 +122,13 @@ export const walletClient = feePayerAccount
   : undefined
 
 /**
- * The fee payer as a Tempo client that sends its own transactions (testnet treasury top-ups and
- * refunds). It pays its own fee in the settlement dollar.
+ * The treasury as a Tempo client that sends its own transactions (card withdrawals, refunds,
+ * testnet top-ups). It pays its own fee in the settlement dollar.
  */
 export const treasuryClient =
-  onTempo && feePayerAccount
+  onTempo && treasuryAccount
     ? createTempoClient({
-        account: feePayerAccount,
+        account: treasuryAccount,
         testnet: network.id === 'testnet',
         feeToken: settlementToken.address,
         transport: tempoHttp(rpcUrl, trace),
@@ -148,7 +167,7 @@ export async function balanceOf(token: Address, owner: Address): Promise<bigint>
 }
 
 /**
- * Sends dollars from Kova's treasury (the fee payer's own balance) on either chain: test-dollar
+ * Sends dollars from Kova's treasury (on Monad, the fee payer's own balance) on either chain: test-dollar
  * top-ups on testnet, and, on Tempo, travel refunds carrying their refund memo.
  */
 export async function sendFromTreasury(params: {

@@ -10,6 +10,7 @@ import {
   onTempo,
   publicClient,
   settlementToken,
+  treasuryAddress,
 } from '../chain.js'
 import { db } from '../db.js'
 import { indexedThrough } from '../workers/watcher.js'
@@ -27,6 +28,8 @@ export const healthRoutes = new Hono().get('/', async (c) => {
     chain_id: network.chainId,
     settlement_token: { symbol: settlementToken.symbol, address: settlementToken.address },
     relayer: feePayerAddress ?? null,
+    /** Ren's treasury on Tempo, when the card, cash-outs and naira can run here. */
+    treasury: onTempo ? (treasuryAddress ?? null) : null,
     /** The realm of Ren's MPP challenges, when agents can pay Ren charges over MPP here. */
     mpp_realm: onTempo && feePayerAddress ? mppRealm : null,
   }

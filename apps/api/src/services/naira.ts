@@ -12,11 +12,11 @@ import {
 } from 'viem'
 import { Abis } from 'viem/tempo'
 import {
-  feePayerAddress,
   onTempo,
   publicClient,
   sendFromTreasury,
   settlementToken,
+  treasuryAddress,
   treasuryClient,
 } from '../chain.js'
 import { config } from '../config.js'
@@ -57,7 +57,7 @@ export type CashOutRow = typeof schema.cashOuts.$inferSelect
 export type PayInRow = typeof schema.nairaPayIns.$inferSelect
 
 export const nairaReady = () =>
-  onTempo && paystackReady() && Boolean(treasuryClient && feePayerAddress)
+  onTempo && paystackReady() && Boolean(treasuryClient && treasuryAddress)
 
 function requireNaira() {
   if (!nairaReady()) throw new KovaError('conflict', 'Naira isn’t switched on for this server yet.')
@@ -124,7 +124,7 @@ export function serializeCashOut(row: CashOutRow) {
     account_last4: row.accountNumber.slice(-4),
     status: row.status === 'quoted' && row.expiresAt < new Date() ? 'expired' : row.status,
     /** Where the wallet sends the dollars, with what memo. */
-    pay_to: feePayerAddress ? getAddress(feePayerAddress) : null,
+    pay_to: treasuryAddress ? getAddress(treasuryAddress) : null,
     token: getAddress(settlementToken.address),
     memo: cashOutMemo(row),
     tx_hash: row.txHash,
@@ -199,7 +199,7 @@ export async function cashOutSponsorProblem(input: {
   if (!row) return 'no matching cash-out'
   if (row.status !== 'quoted') return `cash-out is ${row.status}`
   if (row.expiresAt < new Date()) return 'cash-out quote expired'
-  if (!feePayerAddress || !isAddressEqual(input.to, feePayerAddress))
+  if (!treasuryAddress || !isAddressEqual(input.to, treasuryAddress))
     return 'cash-out must go to Ren’s treasury'
   if (input.amount !== row.amount) return 'amount does not match the cash-out'
   if (!isAddressEqual(input.token, settlementToken.address))
@@ -219,8 +219,8 @@ function paidIn(receipt: TransactionReceipt, row: CashOutRow): boolean {
       if (event.eventName !== 'TransferWithMemo') continue
       const args = event.args as { from: Address; to: Address; amount: bigint; memo: Hex }
       if (
-        feePayerAddress &&
-        isAddressEqual(args.to, feePayerAddress) &&
+        treasuryAddress &&
+        isAddressEqual(args.to, treasuryAddress) &&
         isAddressEqual(args.from, row.walletAddress as Address) &&
         args.amount === row.amount &&
         args.memo.toLowerCase() === memo

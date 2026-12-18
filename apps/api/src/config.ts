@@ -34,6 +34,16 @@ const schema = z.object({
     .regex(/^0x[0-9a-fA-F]{64}$/)
     .optional(),
   /**
+   * Ren's treasury on Tempo: card top-ups, cash-outs and naira come in to it, and card
+   * withdrawals and refunds go out of it. It is its own wallet, so customers' money never pays
+   * network fees and a fee payer key can't move it. On testnet it defaults to the fee payer; on
+   * mainnet the card, cash-outs and naira stay off until it is set to a different key.
+   */
+  KOVA_TREASURY_PRIVATE_KEY: z
+    .string()
+    .regex(/^0x[0-9a-fA-F]{64}$/)
+    .optional(),
+  /**
    * Hard cap on the gas the relayer will spend on one payment. Monad charges for the gas limit a
    * transaction asks for, not the gas it uses, so the relayer asks for its estimate plus a small
    * margin, and refuses anything that estimates above this.

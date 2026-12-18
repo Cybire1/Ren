@@ -7,7 +7,7 @@ import {
   type TransactionReceipt,
 } from 'viem'
 import { Abis } from 'viem/tempo'
-import { feePayerAddress, publicClient, sendFromTreasury, settlementToken } from '../chain.js'
+import { publicClient, sendFromTreasury, settlementToken, treasuryAddress } from '../chain.js'
 
 /**
  * Dollars into and out of Ren's treasury (the fee payer's wallet) for the things Ren does through
@@ -29,7 +29,7 @@ export async function paidTreasury(
   txHash: Hex,
   expected: { from: Address; amount: bigint; memo: Hex },
 ): Promise<boolean> {
-  if (!feePayerAddress) return false
+  if (!treasuryAddress) return false
   const receipt = (await publicClient
     .waitForTransactionReceipt({ hash: txHash, timeout: 30_000 })
     .catch(() => null)) as TransactionReceipt | null
@@ -42,7 +42,7 @@ export async function paidTreasury(
       if (event.eventName !== 'TransferWithMemo') continue
       const args = event.args as { from: Address; to: Address; amount: bigint; memo: Hex }
       if (
-        isAddressEqual(args.to, feePayerAddress) &&
+        isAddressEqual(args.to, treasuryAddress) &&
         isAddressEqual(args.from, expected.from) &&
         args.amount === expected.amount &&
         args.memo.toLowerCase() === memo
@@ -75,7 +75,7 @@ async function sentAlready(
   const logs = await publicClient.getLogs({
     address: settlementToken.address,
     event: transferWithMemo,
-    args: { from: feePayerAddress, to: transfer.to, memo: transfer.memo },
+    args: { from: treasuryAddress, to: transfer.to, memo: transfer.memo },
     fromBlock,
     toBlock: 'latest',
   })

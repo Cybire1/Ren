@@ -4,10 +4,10 @@ import { and, desc, eq, gte, inArray, lt, ne, or, sql } from 'drizzle-orm'
 import { type Address, getAddress, type Hex, isAddressEqual } from 'viem'
 import {
   balanceOf,
-  feePayerAddress,
   onTempo,
   publicClient,
   settlementToken,
+  treasuryAddress,
   treasuryClient,
 } from '../chain.js'
 import { config, nuvionReady } from '../config.js'
@@ -85,7 +85,7 @@ const net = config.KOVA_NETWORK
  * network: config.ts), and this server holds the treasury that top-ups pay and withdrawals leave.
  */
 export const dollarCardLive = () =>
-  onTempo && nuvionReady() && Boolean(treasuryClient && feePayerAddress)
+  onTempo && nuvionReady() && Boolean(treasuryClient && treasuryAddress)
 
 export const dailyCap = () => BigInt(config.KOVA_CARD_DAILY_TOPUP)
 /** The card's brand, from the first digits of its number (only the name is kept). */
@@ -595,7 +595,7 @@ export async function dollarCardFor(wallet: Address) {
     topups: {
       today: today.toString(),
       left: left.toString(),
-      treasury: feePayerAddress ? getAddress(feePayerAddress) : null,
+      treasury: treasuryAddress ? getAddress(treasuryAddress) : null,
     },
     funding: await fundingState(wallet),
     auto:
@@ -739,7 +739,7 @@ export function serializeTopUp(row: Topup) {
     expires_at: row.expiresAt.toISOString(),
     pay: {
       token: getAddress(settlementToken.address),
-      to: feePayerAddress ? getAddress(feePayerAddress) : null,
+      to: treasuryAddress ? getAddress(treasuryAddress) : null,
       amount: total.toString(),
       memo: topUpMemo(row),
     },
@@ -810,7 +810,7 @@ export async function topUpSponsorProblem(input: {
   if (!row || row.network !== net) return 'no matching top-up'
   if (row.status !== 'quoted') return `top-up is ${row.status}`
   if (row.expiresAt < new Date()) return 'top-up quote expired'
-  if (!feePayerAddress || !isAddressEqual(input.to, feePayerAddress))
+  if (!treasuryAddress || !isAddressEqual(input.to, treasuryAddress))
     return 'a top-up must go to Ren’s treasury'
   if (input.amount !== row.amount + row.fee) return 'amount does not match the top-up'
   if (!isAddressEqual(input.token, settlementToken.address))
@@ -1017,10 +1017,10 @@ async function cardReady(wallet: Address) {
  */
 export async function linkCard(wallet: Address) {
   await cardReady(wallet)
-  if (!feePayerAddress) throw new KovaError('conflict', 'Ren’s treasury isn’t set up here.')
+  if (!treasuryAddress) throw new KovaError('conflict', 'Ren’s treasury isn’t set up here.')
   const row = await createFundingKey(wallet, {
     limit: fundingLimit(),
-    to: getAddress(feePayerAddress),
+    to: getAddress(treasuryAddress),
   })
   return { object: 'card_link' as const, id: row.id, authorize: authorizationFor(row) }
 }
@@ -1060,13 +1060,13 @@ export async function pullTopUp(wallet: Address, amount: bigint, via: 'key' | 'a
   const key = await fundingKeyOf(wallet)
   if (!key || key.status !== 'active')
     throw new KovaError('conflict', 'Link your card to your wallet first.')
-  if (!feePayerAddress) throw new KovaError('conflict', 'Ren’s treasury isn’t set up here.')
+  if (!treasuryAddress) throw new KovaError('conflict', 'Ren’s treasury isn’t set up here.')
   const quote = await quoteTopUp(wallet, amount)
   await db.update(schema.cardTopups).set({ via }).where(eq(schema.cardTopups.id, quote.id))
   let hash: Hex
   try {
     hash = await sendWithFundingKey(key as KeyRow, {
-      to: getAddress(feePayerAddress),
+      to: getAddress(treasuryAddress),
       amount: quote.amount + quote.fee,
       memo: topUpMemo(quote),
     })
@@ -1195,7 +1195,7 @@ export async function withdraw(wallet: Address, amount: bigint) {
   if (withdrawing.has(key))
     throw new KovaError('conflict', 'Money is already on its way off your card. Give it a second.')
   const job = (async () => {
-    if (!dollarCardLive() || !feePayerAddress)
+    if (!dollarCardLive() || !treasuryAddress)
       throw new KovaError('conflict', 'The dollar card isn’t switched on for this server yet.')
     const holder = await holderOf(wallet)
     // The money sits on the card's account, not the card: it moves even after the card is deleted.
@@ -1214,7 +1214,7 @@ export async function withdraw(wallet: Address, amount: bigint) {
       )
     // Ren pays the wallet from its treasury: it must hold the dollars before any leave the card.
     const [held, owed] = await Promise.all([
-      balanceOf(settlementToken.address, feePayerAddress),
+      balanceOf(settlementToken.address, treasuryAddress),
       owedToWallets(),
     ])
     if (held < owed + amount) {

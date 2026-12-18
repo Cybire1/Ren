@@ -2,7 +2,7 @@ import { schema, uuidv7 } from '@kova/db'
 import { encodeMemo, formatAmount } from '@kova/tempo'
 import { and, desc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm'
 import { type Address, getAddress, type Hex, isAddressEqual } from 'viem'
-import { feePayerAddress, kit, onTempo, settlementToken, treasuryClient } from '../chain.js'
+import { kit, onTempo, settlementToken, treasuryAddress, treasuryClient } from '../chain.js'
 import { config, nuvionReady } from '../config.js'
 import { db } from '../db.js'
 import { KovaError } from '../errors.js'
@@ -73,7 +73,7 @@ type Recipient = typeof schema.payoutRecipients.$inferSelect
  * network: config.ts), and this server holds the treasury that cash-outs pay and refunds leave.
  */
 export const payoutsLive = () =>
-  onTempo && nuvionReady() && Boolean(treasuryClient && feePayerAddress)
+  onTempo && nuvionReady() && Boolean(treasuryClient && treasuryAddress)
 
 function requireLive() {
   if (!payoutsLive())
@@ -392,7 +392,7 @@ export function serializePayout(row: Row, recipient?: Recipient | null) {
     /** The transfer that pays it: this much of this dollar, to Ren's treasury, with this memo. */
     pay: {
       token: getAddress(settlementToken.address),
-      to: feePayerAddress ? getAddress(feePayerAddress) : null,
+      to: treasuryAddress ? getAddress(treasuryAddress) : null,
       amount: row.amount.toString(),
       memo: payoutMemo(row),
     },
@@ -541,7 +541,7 @@ export async function payoutSponsorProblem(input: {
   if (!row || row.network !== net) return 'no matching cash-out'
   if (row.status !== 'quoted') return `cash-out is ${row.status}`
   if (row.expiresAt < new Date()) return 'cash-out quote expired'
-  if (!feePayerAddress || !isAddressEqual(input.to, feePayerAddress))
+  if (!treasuryAddress || !isAddressEqual(input.to, treasuryAddress))
     return 'a cash-out must go to Ren’s treasury'
   if (input.amount !== row.amount) return 'amount does not match the cash-out'
   if (!isAddressEqual(input.token, settlementToken.address))
