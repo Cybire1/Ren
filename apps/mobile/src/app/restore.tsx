@@ -106,7 +106,7 @@ export default function Restore() {
             />
           </View>
         ) : null}
-        {isTestnet ? (
+        {isTestnet || onTempo ? (
           <View style={{ alignItems: 'center', marginTop: 14 }}>
             <TextLink label="Sign in with a demo account" onPress={() => router.push('/demo')} />
           </View>

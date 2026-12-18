@@ -92,7 +92,7 @@ export interface Profile {
   createdAt?: number
   /** The passkey this wallet comes from, so Kova asks for that one and no other. */
   passkey?: { credentialId: string; transports?: readonly string[] }
-  /** The App Review demo account: opened with a username and password, on testnet only. */
+  /** The App Review demo account: opened with a username and password (testnet, and Ren's mainnet). */
   demo?: boolean
 }
 

@@ -314,8 +314,10 @@ export default function Profile() {
                 You’re in the demo account
               </Txt>
               <Txt size={14} color={colors.muted} style={{ marginTop: 2, lineHeight: 20 }}>
-                A shared test wallet with test dollars, on {chainName} testnet. Your own Ren wallet
-                is a passkey: remove this one and choose “Create my wallet”.
+                {isTestnet
+                  ? `A shared test wallet with test dollars, on ${chainName} testnet.`
+                  : 'A shared wallet for trying Ren, with a few dollars in it.'}{' '}
+                Your own Ren wallet is a passkey: remove this one and choose “Create my wallet”.
               </Txt>
             </View>
           </View>

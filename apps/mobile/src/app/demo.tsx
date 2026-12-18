@@ -9,7 +9,8 @@ import { Reni } from '@/ui/art'
 import { Header, PillButton, Rise, Screen, Txt } from '@/ui/primitives'
 
 /**
- * The demo account, on testnet: a username and password open a shared test wallet that's
+ * The demo account, on testnet and on Ren's Tempo mainnet (for App Review, with a few dollars of
+ * OUSD): a username and password open a shared wallet that's
  * already lived in, with money, people, a shop and (on Monad) a Ren Card. It's for App Review and
  * for anyone trying Ren without making a passkey. Real wallets are always passkeys.
  */
@@ -22,7 +23,7 @@ export default function DemoSignIn() {
   const [problem, setProblem] = useState<string | null>(null)
   const passwordField = useRef<TextInput>(null)
 
-  if (!isTestnet) {
+  if (!isTestnet && !onTempo) {
     router.replace('/welcome')
     return null
   }
@@ -57,11 +58,12 @@ export default function DemoSignIn() {
             Demo account
           </Txt>
           <Txt size={16} color={colors.muted} style={styles.body}>
-            {onTempo
-              ? 'A test wallet with test dollars and a shop'
-              : 'A test wallet with test dollars, a shop and a Ren Card'}
-            , so you can try everything. Your own wallet is a passkey: create one from the start
-            screen.
+            {!isTestnet
+              ? 'A shared wallet with a few dollars in it, so you can try paying'
+              : onTempo
+                ? 'A test wallet with test dollars and a shop, so you can try everything'
+                : 'A test wallet with test dollars, a shop and a Ren Card, so you can try everything'}
+            . Your own wallet is a passkey: create one from the start screen.
           </Txt>
         </Rise>
         <View style={styles.form}>

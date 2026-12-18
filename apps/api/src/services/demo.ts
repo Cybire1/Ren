@@ -56,7 +56,8 @@ import { placeOrder } from './orders.js'
 import { settleFromReceipt } from './settle.js'
 
 /**
- * The App Review demo account, on testnet only.
+ * The App Review demo account: on testnet, and on Ren's Tempo mainnet, where it is a small wallet
+ * of real OUSD that Ren never tops up (stocking runs on Monad's testnet only).
  *
  * Kova has no usernames: a wallet is a passkey. App reviewers need a username and password, and
  * often can't make a passkey on a review device, so KOVA_DEMO_USERNAME and KOVA_DEMO_PASSWORD
@@ -71,7 +72,7 @@ import { settleFromReceipt } from './settle.js'
 
 export const demoReady = () =>
   Boolean(
-    config.KOVA_NETWORK === 'testnet' &&
+    (config.KOVA_NETWORK === 'testnet' || onTempo) &&
       config.KOVA_DEMO_USERNAME &&
       config.KOVA_DEMO_PASSWORD &&
       config.KOVA_DEMO_SECRET &&

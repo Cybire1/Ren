@@ -6,7 +6,8 @@ import { checkDemoLogin, demoReady, demoSignIn } from '../services/demo.js'
 
 /**
  * POST /demo/sign_in: the App Review demo account's username and password, for the wallet's
- * secret. Testnet only, and only where KOVA_DEMO_* are set; a wrong guess is slow to repeat.
+ * secret. Testnet, and Ren on Tempo mainnet, only where KOVA_DEMO_* are set; a wrong guess is slow
+ * to repeat.
  */
 export const demoRoutes = new Hono().post('/demo/sign_in', async (c) => {
   if (!demoReady()) throw new KovaError('not_found', 'There’s no demo account on this server.')
