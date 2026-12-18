@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto'
 import { schema, uuidv7 } from '@kova/db'
-import { DAY, formatAmount, type KeyTerms, keyTermsProblem, WEEK } from '@kova/tempo'
+import { DAY, formatAmount, type KeyTerms, keyScopes, keyTermsProblem, WEEK } from '@kova/tempo'
 import { and, desc, eq, inArray, lt, or } from 'drizzle-orm'
 import { type Address, getAddress, type Hex, isAddressEqual } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
-import { Actions } from 'viem/tempo'
+import { Abis, Actions, Addresses } from 'viem/tempo'
 import { feePayerAccount, onTempo, publicClient, settlementToken } from '../chain.js'
 import { config } from '../config.js'
 import { db } from '../db.js'
@@ -50,6 +50,8 @@ export interface OnChainKey {
   /** The key is authorized on the account and not revoked. */
   live: boolean
   revoked: boolean
+  /** The chain holds it to a spending limit (a key without one could spend everything). */
+  limited: boolean
   expiry: number
   remaining: bigint
   /** Unix seconds when the current period's limit renews. */
@@ -71,10 +73,61 @@ export async function onChainKey(
   return {
     live: expiry > 0 && !meta.isRevoked,
     revoked: meta.isRevoked,
+    limited: meta.spendPolicy === 'limited',
     expiry,
     remaining: limit?.remaining ?? 0n,
     periodEnd: limit?.periodEnd ? Number(limit.periodEnd) : null,
   }
+}
+
+/**
+ * What the chain lets a key do beyond its terms, in words, or null when it can do no more than
+ * them. The owner's device signs the key's terms, so a key Ren didn't ask for (an admin key, no
+ * call list, another contract, another call, or payees outside the list) is refused before Ren
+ * trusts it. Narrower than asked is fine: the key just can't pay.
+ */
+export async function keyScopeProblem(owner: Address, row: KeyRow): Promise<string | null> {
+  if (!row.keyId) return 'Nobody has accepted this allowance yet.'
+  const keyId = getAddress(row.keyId)
+  const read = <name extends 'isAdminKey' | 'getAllowedCalls'>(functionName: name) =>
+    publicClient.readContract({
+      address: Addresses.accountKeychain,
+      abi: Abis.accountKeychain,
+      functionName,
+      args: [owner, keyId],
+    } as never) as Promise<unknown>
+  const [admin, allowed] = await Promise.all([read('isAdminKey'), read('getAllowedCalls')])
+  if (admin) return 'it can act as the whole wallet'
+  const [scoped, calls] = allowed as [
+    boolean,
+    readonly {
+      target: Address
+      selectorRules: readonly { selector: Hex; recipients: readonly Address[] }[]
+    }[],
+  ]
+  if (!scoped) return 'it can call anything'
+  const payees = row.rules?.payees ?? 'anyone'
+  const wanted = keyScopes({
+    token: getAddress(row.token),
+    limit: row.spendLimit,
+    period: row.period,
+    expiry: Math.floor(row.expiresAt.getTime() / 1000),
+    payees: payees === 'anyone' ? 'anyone' : payees.map((p) => getAddress(p)),
+  })
+  const selectors = new Set(wanted.map((scope) => scope.selector?.toLowerCase()))
+  for (const call of calls) {
+    if (!isAddressEqual(call.target, row.token as Address)) return `it can call ${call.target}`
+    for (const rule of call.selectorRules) {
+      if (!selectors.has(rule.selector.toLowerCase())) return `it can make call ${rule.selector}`
+      if (payees === 'anyone') continue
+      if (rule.recipients.length === 0) return 'it can pay anyone'
+      const stranger = rule.recipients.find(
+        (r) => !payees.some((p) => isAddressEqual(p as Address, r)),
+      )
+      if (stranger) return `it can pay ${stranger}`
+    }
+  }
+  return null
 }
 
 // ── Reading ─────────────────────────────────────────────────────────────────────────────────
@@ -285,11 +338,25 @@ export async function confirmKey(
   if (!chain.live)
     throw new KovaError('conflict', 'Tempo doesn’t have this key yet. Try again in a moment.')
   const wanted = Math.floor(row.expiresAt.getTime() / 1000)
-  if (Math.abs(chain.expiry - wanted) > 300 || chain.remaining > row.spendLimit)
+  const longPeriod = chain.periodEnd !== null && chain.periodEnd > nowS() + row.period + 300
+  if (
+    Math.abs(chain.expiry - wanted) > 300 ||
+    !chain.limited ||
+    chain.remaining > row.spendLimit ||
+    longPeriod
+  )
     throw new KovaError(
       'invalid_request',
       'The key on Tempo doesn’t match what you set. Make it again.',
     )
+  const wider = await keyScopeProblem(owner, row)
+  if (wider) {
+    console.warn(`[keys] refused key ${row.id}: ${wider}`)
+    throw new KovaError(
+      'invalid_request',
+      'The key on Tempo can do more than you set. Make it again.',
+    )
+  }
 
   const agentToken = row.kind === 'agent' ? newAgentToken() : undefined
   const [updated] = await db
