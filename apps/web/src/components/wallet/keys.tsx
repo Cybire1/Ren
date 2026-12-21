@@ -14,7 +14,7 @@ import type { KeyPaymentView, KeyView } from './keys-state'
 import { short, useWallet } from './provider'
 import { FactList, FieldLabel, FieldPage, ScreenField, Sheet, SheetHead } from './screen-field'
 import { Fact, Fit, SlideToSend, wait } from './sheet'
-import { Avatar, CopyButton, ShareButton, Snow } from './ui'
+import { Avatar, CopyButton, ShareButton, Snow, Tray } from './ui'
 
 /**
  * Keys (components/wallet/keys-state.ts): everything that can spend this wallet's dollars short of
@@ -855,7 +855,7 @@ export function KeyScreen({ id }: { id: string }) {
       ) : null}
 
       {tray === 'limit' ? (
-        <KeyTray label={`${name}’s limit`} locked={busy !== null} onClose={closeTray}>
+        <Tray label={`${name}’s limit`} locked={busy !== null} onClose={closeTray}>
           {(close) => (
             <LimitPicker
               keyView={key}
@@ -870,10 +870,10 @@ export function KeyScreen({ id }: { id: string }) {
               }
             />
           )}
-        </KeyTray>
+        </Tray>
       ) : null}
       {tray === 'remove' ? (
-        <KeyTray label={`Remove ${name}`} locked={busy !== null} onClose={closeTray}>
+        <Tray label={`Remove ${name}`} locked={busy !== null} onClose={closeTray}>
           {(close) => (
             <div className="kd-remove">
               <Art name="reni-oops" size={104} />
@@ -903,7 +903,7 @@ export function KeyScreen({ id }: { id: string }) {
               </div>
             </div>
           )}
-        </KeyTray>
+        </Tray>
       ) : null}
     </div>
   )
@@ -1047,56 +1047,6 @@ function KeyAction({
       <span className="kd-disc">{children}</span>
       <span className="kd-action-label">{label}</span>
     </button>
-  )
-}
-
-/** A tray over the screen: rises from the bottom (a floating panel on wide screens). */
-function KeyTray({
-  label,
-  locked,
-  onClose,
-  children,
-}: {
-  label: string
-  locked: boolean
-  onClose: () => void
-  children: (close: () => void) => ReactNode
-}) {
-  const [closing, setClosing] = useState(false)
-  const close = useCallback(() => {
-    if (locked) return
-    setClosing(true)
-    setTimeout(onClose, 240)
-  }, [locked, onClose])
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => e.key === 'Escape' && close()
-    window.addEventListener('keydown', onKeyDown)
-    const overflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      document.body.style.overflow = overflow
-    }
-  }, [close])
-  return (
-    <>
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label="Close"
-        className={`w-sheet-scrim${closing ? ' w-sheet-out' : ''}`}
-        onClick={close}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={label}
-        className={`w-sheet kd-tray${closing ? ' w-sheet-out' : ''}`}
-      >
-        <button type="button" className="w-sheet-grab" aria-label="Close" onClick={close} />
-        {children(close)}
-      </div>
-    </>
   )
 }
 

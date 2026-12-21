@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import QRCode from 'qrcode'
-import { useEffect, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { Art, type ArtName, Icon } from '@/components/brand'
 import { Odometer } from '@/components/odometer'
 import {
@@ -427,6 +427,129 @@ export function Snow({ size }: { size: number }) {
       aria-hidden="true"
     >
       <path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5" />
+    </svg>
+  )
+}
+
+/**
+ * A tray over the screen: rises from the bottom (a floating panel on wide screens). `locked` keeps it
+ * open while something it started is still running. Styles: `.kd-tray` in styles/wallet-slab.css.
+ */
+export function Tray({
+  label,
+  locked,
+  onClose,
+  children,
+}: {
+  label: string
+  locked: boolean
+  onClose: () => void
+  children: (close: () => void) => ReactNode
+}) {
+  const [closing, setClosing] = useState(false)
+  const close = useCallback(() => {
+    if (locked) return
+    setClosing(true)
+    setTimeout(onClose, 240)
+  }, [locked, onClose])
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    window.addEventListener('keydown', onKeyDown)
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = overflow
+    }
+  }, [close])
+  return (
+    <>
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Close"
+        className={`w-sheet-scrim${closing ? ' w-sheet-out' : ''}`}
+        onClick={close}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        className={`w-sheet kd-tray${closing ? ' w-sheet-out' : ''}`}
+      >
+        <button type="button" className="w-sheet-grab" aria-label="Close" onClick={close} />
+        {children(close)}
+      </div>
+    </>
+  )
+}
+
+/**
+ * A Ren code drawn as round dots with rounded corner eyes and a Ren coin in the middle (the pass on
+ * You). High error correction, so the coin covering the middle still scans.
+ */
+export function PassCode({ value, size, label }: { value: string; size: number; label: string }) {
+  const code = QRCode.create(value, { errorCorrectionLevel: 'Q' })
+  const n = code.modules.size
+  const cell = size / n
+  const eyes: [number, number][] = [
+    [0, 0],
+    [n - 7, 0],
+    [0, n - 7],
+  ]
+  const inEye = (x: number, y: number) =>
+    eyes.some(([ex, ey]) => x >= ex && x < ex + 7 && y >= ey && y < ey + 7)
+  const coin = Math.round(n * 0.14)
+  const inCoin = (x: number, y: number) =>
+    Math.abs(x + 0.5 - n / 2) < coin && Math.abs(y + 0.5 - n / 2) < coin
+  const dots: [number, number][] = []
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++)
+      if (code.modules.get(x, y) && !inEye(x, y) && !inCoin(x, y)) dots.push([x, y])
+  return (
+    <svg
+      className="pass-code"
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      role="img"
+    >
+      <title>{label}</title>
+      {dots.map(([x, y]) => (
+        <circle key={`${x}.${y}`} cx={(x + 0.5) * cell} cy={(y + 0.5) * cell} r={cell * 0.42} />
+      ))}
+      {eyes.map(([ex, ey]) => (
+        <g key={`${ex}.${ey}`}>
+          <rect
+            x={(ex + 0.5) * cell}
+            y={(ey + 0.5) * cell}
+            width={cell * 6}
+            height={cell * 6}
+            rx={cell * 2}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={cell}
+          />
+          <rect
+            x={(ex + 2) * cell}
+            y={(ey + 2) * cell}
+            width={cell * 3}
+            height={cell * 3}
+            rx={cell}
+          />
+        </g>
+      ))}
+      <circle className="pass-code-coin" cx={size / 2} cy={size / 2} r={cell * (coin - 0.6)} />
+      <text
+        className="pass-code-r"
+        x={size / 2}
+        y={size / 2}
+        dy="0.36em"
+        textAnchor="middle"
+        fontSize={cell * coin * 1.1}
+      >
+        R
+      </text>
     </svg>
   )
 }

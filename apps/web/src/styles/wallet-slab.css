@@ -2056,6 +2056,420 @@ button.vault-pill:disabled {
   font-size: 1rem;
 }
 
+/* ── You (components/wallet/profile.tsx): your Ren pass, round actions, grouped rows ─────────── */
+
+.yp {
+  --rasp: #ff6f8c;
+  --rasp-ink: #1a0710;
+  padding-bottom: 4rem;
+}
+
+.yp-pass {
+  position: relative;
+  margin-top: 3.75rem;
+  padding: 1.375rem 1.25rem 1.125rem;
+  border-radius: 2rem;
+  background: var(--rasp);
+  color: var(--rasp-ink);
+  animation: ks-front 0.42s var(--ease-out) both;
+}
+
+.yp-reni {
+  position: absolute;
+  top: -3.3rem;
+  left: 1.125rem;
+  pointer-events: none;
+}
+
+.yp-pass-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.yp-pass-top > span:first-child {
+  opacity: 0.72;
+}
+
+.yp-net {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  height: 1.625rem;
+  padding: 0 0.625rem;
+  border-radius: 999px;
+  background: rgba(26, 7, 16, 0.12);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.yp-net i {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: var(--rasp-ink);
+}
+
+.yp-pass-mid {
+  display: flex;
+  align-items: flex-end;
+  gap: 1rem;
+  margin-top: 1.125rem;
+}
+
+.yp-who {
+  display: grid;
+  flex: 1;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.yp-who strong {
+  font-size: 2.5rem;
+  font-weight: 600;
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+  overflow-wrap: break-word;
+  hyphens: auto;
+  text-wrap: balance;
+}
+
+.yp-who .yp-name-m {
+  font-size: 2rem;
+}
+
+.yp-who .yp-name-s {
+  font-size: 1.625rem;
+}
+
+.yp-who code {
+  font-family: inherit;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+}
+
+.yp-code {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 8.25rem;
+  height: 8.25rem;
+  border-radius: 1.5rem;
+  background: #fff4f6;
+  color: var(--rasp-ink);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.yp-code:active {
+  transform: scale(0.97);
+}
+
+.pass-code {
+  display: block;
+  fill: currentColor;
+}
+
+.pass-code-coin {
+  fill: var(--rasp, #ff6f8c);
+}
+
+.pass-code-r {
+  fill: var(--rasp-ink, #1a0710);
+  font-family: inherit;
+  font-weight: 600;
+}
+
+.yp-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1.125rem;
+  margin: 1.125rem 0 0;
+  padding-top: 0.875rem;
+  border-top: 1px solid rgba(26, 7, 16, 0.16);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.yp-stats span {
+  opacity: 0.78;
+}
+
+.yp-stats b {
+  font-weight: 600;
+}
+
+.yp-actions {
+  display: flex;
+  justify-content: center;
+  gap: 2.125rem;
+  margin-top: 1.125rem;
+}
+
+.yp-action {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #9c9497;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.yp-disc {
+  display: grid;
+  place-items: center;
+  width: 3.625rem;
+  height: 3.625rem;
+  border-radius: 50%;
+  background: #161616;
+  color: #eeecea;
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.yp-action:hover .yp-disc {
+  background: #201d1f;
+}
+
+.yp-action:active .yp-disc {
+  transform: scale(0.94);
+}
+
+.yp-disc-done,
+.yp-action:hover .yp-disc-done {
+  background: var(--rasp);
+  color: var(--rasp-ink);
+}
+
+.yp-group {
+  margin-top: 1.25rem;
+  padding: 0 1rem;
+  border-radius: 1.5rem;
+  background: #161616;
+}
+
+.yp-group + .yp-group {
+  margin-top: 0.75rem;
+}
+
+.yp-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3.5rem;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: none;
+  color: #eeecea;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.yp-row:last-child {
+  border-bottom: 0;
+}
+
+.yp-row > svg:last-of-type {
+  flex: none;
+  color: #5e5759;
+}
+
+.yp-row-disc {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  border-radius: 50%;
+  background: #232022;
+  color: #eeecea;
+}
+
+.yp-row-label {
+  display: grid;
+  flex: 1 0 auto;
+  min-width: 0;
+  white-space: nowrap;
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.yp-row-label small {
+  color: #9c9497;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.yp-value {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: #9c9497;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yp-value svg {
+  margin-right: 0.375rem;
+  vertical-align: -2px;
+}
+
+.yp-open {
+  color: var(--rasp);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.yp-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 1.75rem;
+  padding: 0 0.75rem;
+  border-radius: 999px;
+  background: var(--rasp);
+  color: var(--rasp-ink);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.yp-row-select select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.yp-row-select:focus-within {
+  outline: 2px solid var(--rasp);
+  outline-offset: 2px;
+  border-radius: 0.75rem;
+}
+
+.yp-forget-link {
+  display: block;
+  margin: 1.75rem auto 0;
+  padding: 0.5rem;
+  border: 0;
+  background: none;
+  color: #9c9497;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.yp-forget-link:hover {
+  color: #eeecea;
+}
+
+.yp-forget {
+  margin-top: 1.5rem;
+  padding: 1.125rem;
+  border-radius: 1.5rem;
+  background: #161616;
+}
+
+.yp-forget p {
+  margin: 0;
+  color: #cdc7c9;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.yp-forget .kd-two {
+  margin-top: 1rem;
+}
+
+.yp-tray {
+  padding-bottom: 0.25rem;
+}
+
+.yp-state {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin: 1.5rem 0 0;
+  color: #eeecea;
+  font-size: 2rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.yp-state-open {
+  color: var(--rasp);
+}
+
+.yp-tray-line {
+  margin: 0.375rem 0 0;
+  color: #9c9497;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.yp-rules {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.375rem;
+  margin-top: 1.25rem;
+}
+
+.yp-rules span {
+  display: grid;
+  align-content: start;
+  gap: 0.125rem;
+  padding: 0.75rem;
+  border-radius: 1rem;
+  background: #232022;
+  color: #9c9497;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.yp-rules b {
+  color: #eeecea;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.yp-tray-fine {
+  margin: 1rem 0 0;
+  color: #9c9497;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.yp-tray .kd-go {
+  text-decoration: none;
+}
+
 /* ── The shop's day (components/shop-day.tsx, overview-live.tsx) ───────────────────────────── */
 
 .sd {
