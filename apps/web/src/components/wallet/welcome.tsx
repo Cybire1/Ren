@@ -17,6 +17,7 @@ import '@/styles/backup.css'
 import { Steps } from './backup'
 import { InAppNote } from './in-app'
 import { short, useWallet } from './provider'
+import { TempoWordmark } from './tempo-mark'
 import { Avatar } from './ui'
 
 type Step =
@@ -86,34 +87,48 @@ export function Welcome({ forShop = false }: { forShop?: boolean }) {
   const making = step.at === 'waiting' && step.what === 'create'
   if (step.at === 'name' || making)
     return (
-      <div className="w-welcome w-welcome-name">
-        <h1 className="w-title">What should people call you?</h1>
-        <form
-          className="w-namecard"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void finish()
-          }}
-        >
-          <div className="w-namecard-top">
-            <Avatar name={name || '?'} size={40} />
-            <span>Asks you for money</span>
+      <form
+        className="wl2 wl2-name"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void finish()
+        }}
+      >
+        <section className="slab wl2-slab">
+          <div className="slab-top">
+            <button
+              type="button"
+              className="slab-round"
+              aria-label="Back"
+              disabled={making}
+              onClick={() => setStep({ at: 'start' })}
+            >
+              <Icon name="back" size={20} />
+            </button>
           </div>
-          <label className="sr-only" htmlFor="w-name">
-            Your name
+          <h1 className="wl2-title wl2-title-name">What should people call you?</h1>
+          <label className="wl2-namefield" htmlFor="w-name">
+            <Avatar name={name || '?'} size={52} />
+            <span className="sr-only">Your name</span>
+            <input
+              id="w-name"
+              value={name}
+              onChange={(e) => setNameText(e.target.value)}
+              placeholder="Your name"
+              maxLength={40}
+              autoComplete="name"
+              // biome-ignore lint/a11y/noAutofocus: the one field on this step
+              autoFocus
+            />
           </label>
-          <input
-            id="w-name"
-            className="w-namecard-input"
-            value={name}
-            onChange={(e) => setNameText(e.target.value)}
-            placeholder="Your name"
-            maxLength={40}
-            autoComplete="name"
-            // biome-ignore lint/a11y/noAutofocus: the one field on this step
-            autoFocus
-          />
-          <label className="w-namecard-currency">
+          <p className="wl2-seen">
+            People see <strong>{name.trim() || 'your name'}</strong> when you pay or ask them for
+            money.
+          </p>
+        </section>
+
+        <div className="wl2-ways">
+          <label className="wl2-currency">
             <span>Show my money in</span>
             <select
               value={currency}
@@ -135,127 +150,181 @@ export function Welcome({ forShop = false }: { forShop?: boolean }) {
               <Icon name="face" size={18} />
             </span>
           </button>
-        </form>
-        <p className="w-fine">
-          Your passkey protects this wallet, and your phone or computer keeps it, as it does your
-          passwords. Ren never sees it.
-        </p>
-        <button
-          type="button"
-          className="textlink w-back-link"
-          onClick={() => setStep({ at: 'start' })}
-        >
-          Back
-        </button>
-      </div>
+          <p className="wl2-fine">Your device keeps the passkey. Ren never sees it.</p>
+        </div>
+      </form>
     )
 
+  const waiting = step.at === 'waiting'
   return (
-    <div className="w-welcome">
-      <Art name="scene-welcome" size={420} className="w-welcome-art" priority />
-      <h1 className="w-hero-title">Tap. Paid. Anywhere.</h1>
-      <p className="w-lead">
-        {forShop
-          ? 'Your shop lives in your Ren wallet: its sales land there, and your passkey opens both. Open your wallet, or make one, then your shop.'
-          : 'Your Ren wallet, in your browser. The same one as in the Ren app: one passkey, one wallet.'}
-      </p>
+    <div className="wl2">
+      <section className="slab wl2-slab">
+        <div className="slab-top">
+          <span className="slab-word">
+            <span className="slab-dot" aria-hidden="true" />
+            Ren
+          </span>
+        </div>
+        <div className="wl2-body">
+          <h1 className="wl2-title">
+            {forShop ? 'Your shop, in your wallet.' : 'Decide who can spend your money.'}
+          </h1>
+          <SpendDemo />
+        </div>
+        <Art name="reni-key" size={150} className="wl2-reni" priority />
+      </section>
 
-      <InAppNote />
-
-      {!home ? (
-        <p className="form-note">
-          Open your Ren wallet at <a href={`${homeSite}/wallet`}>{new URL(homeSite).host}</a>.
+      <div className="wl2-ways">
+        <p className="wl2-lead">
+          {forShop ? (
+            'Sales land in your Ren wallet, and one passkey opens both.'
+          ) : (
+            <>
+              An AI agent, family, a card: each gets a limit <TempoWordmark height={11} /> holds.
+              Freeze any of them in one tap.
+            </>
+          )}
         </p>
-      ) : null}
-
-      <div className="w-ways">
-        <button
-          type="button"
-          className="shop-wallet shop-wallet-make"
-          disabled={step.at === 'waiting' || !home}
-          onClick={() => void openWallet()}
-        >
-          <span className="wallet-glyph">
-            {step.at === 'waiting' && step.what === 'open' ? (
-              <span className="spinner w-spinner-light" aria-hidden="true" />
-            ) : (
-              <Icon name="face" size={16} />
-            )}
-          </span>
-          <span>
-            {step.at === 'waiting' && step.what === 'open'
-              ? 'Waiting for your passkey…'
-              : 'Open my Ren wallet'}
-            <small className="wallet-sub">
-              With the passkey from the Ren app, or one you made here
-            </small>
-          </span>
-          <Icon name="arrow" size={18} />
-        </button>
-        <button
-          type="button"
-          className="shop-wallet shop-wallet-make"
-          disabled={step.at === 'waiting' || !home}
-          onClick={() => setStep({ at: 'name' })}
-        >
-          <span className="wallet-glyph wallet-glyph-coral">
-            <Icon name="plus" size={16} />
-          </span>
-          <span>
-            Create my wallet
-            <small className="wallet-sub">
-              Protected by your passkey. Nothing to install, no seed phrase.
-            </small>
-          </span>
-          <Icon name="arrow" size={18} />
-        </button>
-      </div>
-      {onTempo ? (
-        <>
-          <div className="w-or" aria-hidden="true">
-            <span>or</span>
-          </div>
+        <InAppNote />
+        {!home ? (
+          <p className="form-note">
+            Open your Ren wallet at <a href={`${homeSite}/wallet`}>{new URL(homeSite).host}</a>.
+          </p>
+        ) : null}
+        {error ? <p className="form-error">{error}</p> : null}
+        <div className="wl-pills">
           <button
             type="button"
-            className="shop-wallet shop-wallet-make w-tempo-id"
-            disabled={step.at === 'waiting'}
-            onClick={() => void tempoWallet()}
+            className="pill pill-block"
+            data-tone="coral"
+            disabled={waiting || !home}
+            onClick={() => setStep({ at: 'name' })}
           >
-            <span className="wallet-glyph">
-              {step.at === 'waiting' && step.what === 'tempo' ? (
-                <span className="spinner w-spinner-light" aria-hidden="true" />
+            <span className="pill-label">Create my wallet</span>
+            <span className="pill-cap">
+              <Icon name="plus" size={18} />
+            </span>
+          </button>
+          <button
+            type="button"
+            className="pill pill-block"
+            disabled={waiting || !home}
+            onClick={() => void openWallet()}
+          >
+            <span className="pill-label">
+              {waiting && step.what === 'open' ? 'Waiting for your passkey…' : 'Open my Ren wallet'}
+            </span>
+            <span className="pill-cap">
+              {waiting && step.what === 'open' ? (
+                <span className="spinner" aria-hidden="true" />
               ) : (
-                <Icon name="bolt" size={16} />
+                <Icon name="face" size={18} />
               )}
             </span>
-            <span>
-              {step.at === 'waiting' && step.what === 'tempo'
-                ? 'Waiting for Tempo…'
-                : 'Sign in with Tempo'}
-              <small className="wallet-sub">
-                Use your Tempo account, with your email or a passkey
-              </small>
-            </span>
-            <Icon name="arrow" size={18} />
           </button>
-        </>
-      ) : null}
-      {error ? <p className="form-error">{error}</p> : null}
-      {onTempo ? (
-        <button
-          type="button"
-          className="textlink w-back-link"
-          disabled={step.at === 'waiting' || !home}
-          onClick={() => setStep({ at: 'recover' })}
-        >
-          Lost your phone? Recover with a backup
-        </button>
-      ) : null}
-      <p className="w-fine">
-        On a Mac or iPhone, iCloud Keychain brings the Ren app’s passkey here. Anywhere else, choose
-        “Use a phone” and scan the code with the phone that has Ren.
-      </p>
+        </div>
+        <p className="wl-more">
+          {onTempo ? (
+            <>
+              <button type="button" disabled={waiting} onClick={() => void tempoWallet()}>
+                {waiting && step.what === 'tempo' ? 'Waiting for Tempo…' : 'Sign in with Tempo'}
+              </button>
+              <span aria-hidden="true">·</span>
+            </>
+          ) : null}
+          <button
+            type="button"
+            disabled={waiting || !home}
+            onClick={() => setStep({ at: 'recover' })}
+          >
+            Recover with a backup
+          </button>
+        </p>
+      </div>
     </div>
+  )
+}
+
+/** The three kinds of key the demo shows, and what each has spent at each step of its loop. */
+const DEMO: {
+  name: string
+  kind: 'agent' | 'family' | 'card'
+  limit: number
+  per: 'today' | 'this week'
+  spent: number[]
+}[] = [
+  {
+    name: 'AI agent',
+    kind: 'agent',
+    limit: 25,
+    per: 'today',
+    spent: [2, 2, 6.6, 6.6, 9, 13.4],
+  },
+  { name: 'Mia', kind: 'family', limit: 40, per: 'this week', spent: [8, 8, 8, 12.5, 12.5, 12.5] },
+  { name: 'Card', kind: 'card', limit: 100, per: 'today', spent: [28, 28, 28, 28, 41, 41] },
+]
+
+const demoUsd = (value: number) => (Number.isInteger(value) ? `$${value}` : `$${value.toFixed(2)}`)
+
+/**
+ * Who can spend, playing on its own: the agent and Mia spend a little, their rings drain, and the
+ * card is frozen and switched back on. It shows what Ren is for before anyone signs in. Nothing
+ * moves for anyone who asks for less motion.
+ */
+function SpendDemo() {
+  const [step, setStep] = useState(0)
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const id = window.setInterval(() => setStep((n) => (n + 1) % 6), 1700)
+    return () => window.clearInterval(id)
+  }, [])
+  const c = 2 * Math.PI * 19
+  return (
+    <ul className="wl2-demo" aria-label="An AI agent, Mia and a card, each with its own limit">
+      {DEMO.map((row) => {
+        const frozen = row.kind === 'card' && step >= 2 && step <= 3
+        const left = row.limit - (row.spent[step] ?? 0)
+        const fill = frozen ? 0 : left / row.limit
+        return (
+          <li key={row.name} className={`wl2-row${frozen ? ' wl2-row-off' : ''}`}>
+            <span className="wl2-ring" aria-hidden="true">
+              <svg width="46" height="46" viewBox="0 0 46 46" aria-hidden="true">
+                <circle cx="23" cy="23" r="19" className="wl2-ring-track" />
+                <circle
+                  cx="23"
+                  cy="23"
+                  r="19"
+                  className="wl2-ring-fill"
+                  strokeDasharray={c}
+                  strokeDashoffset={c * (1 - fill)}
+                  transform="rotate(-90 23 23)"
+                />
+              </svg>
+              {row.kind === 'family' ? (
+                <Avatar name="Mia" id="avatar-3" size={34} />
+              ) : (
+                <span className="wl2-icon">
+                  <Icon name={row.kind === 'agent' ? 'code' : 'card'} size={16} />
+                </span>
+              )}
+            </span>
+            <span className="wl2-who">
+              <strong>{row.name}</strong>
+              <span>
+                {demoUsd(row.limit)} a {row.per === 'this week' ? 'week' : 'day'}
+              </span>
+            </span>
+            <span className="wl2-left">
+              <strong>{frozen ? 'Frozen' : demoUsd(left)}</strong>
+              <span>{frozen ? 'by you' : `left ${row.per}`}</span>
+            </span>
+            <span className={`wl2-switch${frozen ? '' : ' wl2-switch-on'}`} aria-hidden="true">
+              <span />
+            </span>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 

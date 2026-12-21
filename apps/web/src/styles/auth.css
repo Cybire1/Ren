@@ -32,7 +32,7 @@
 
 .auth-line {
   font-size: clamp(2.2rem, 4vw, 3.4rem);
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.045em;
   line-height: 1;
 }
@@ -61,7 +61,7 @@
 
 .auth-card h1 {
   font-size: 2.25rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.04em;
   line-height: 1.05;
 }
@@ -106,7 +106,7 @@
   margin: 1.25rem 0;
   color: var(--muted);
   font-size: 0.8125rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .auth-or::before,
@@ -126,7 +126,7 @@
 
 .auth-switch a {
   color: var(--ink);
-  font-weight: 700;
+  font-weight: 500;
   text-underline-offset: 3px;
 }
 
@@ -208,7 +208,7 @@
 
 .signin-panel-title {
   font-size: 1.15rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.2;
   overflow-wrap: anywhere;
@@ -237,7 +237,7 @@
 .signin-again {
   justify-self: center;
   color: var(--muted);
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 3px;
 }

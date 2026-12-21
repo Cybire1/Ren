@@ -2,24 +2,25 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type Address, getAddress, isAddress } from 'viem'
 import { Art, Icon, type IconName } from '@/components/brand'
+import { Odometer } from '@/components/odometer'
 import { chainName, explorerAddressUrl } from '@/lib/chain'
 import { sessionCovers } from '@/lib/wallet/session'
 import { moveProblem } from '@/lib/wallet/signed'
 import { ScreenHead } from './activity'
 import type { KeyPaymentView, KeyView } from './keys-state'
 import { short, useWallet } from './provider'
+import { FactList, FieldLabel, FieldPage, ScreenField, Sheet, SheetHead } from './screen-field'
 import { Fact, Fit, SlideToSend, wait } from './sheet'
-import { CopyButton, ShareButton } from './ui'
+import { Avatar, CopyButton, ShareButton, Snow } from './ui'
 
 /**
  * Keys (components/wallet/keys-state.ts): everything that can spend this wallet's dollars short of
  * the wallet itself. An AI agent's key, a person's allowance, a card: each has a limit Tempo
- * enforces, renews daily or weekly, ends on a date, and freezes in one tap. Ren's colours: agents
- * are ink like the private balance, people are green like money at rest, and anything waiting on
- * you is watermelon.
+ * enforces, renews daily or weekly, ends on a date, and freezes in one tap. Their screen sits on
+ * Home's raspberry field, and anything waiting on you is watermelon.
  */
 
 const dollars = (value: string | null | undefined) => `$${Number(value ?? 0).toFixed(2)}`
@@ -57,6 +58,59 @@ function standing(key: KeyView): string {
       ? ''
       : `${dollars(key.remaining)} left ${key.period === 'week' ? 'this week' : 'today'} · `
   return `${left}until ${shortDate(key.expires_at)}`
+}
+
+/** A dollar figure as people say it: $32, or $18.40 when it has cents. */
+const sayUsd = (value: number) => (Number.isInteger(value) ? `$${value}` : `$${value.toFixed(2)}`)
+
+const SAY_KIND: Record<KeyView['kind'], string> = {
+  agent: 'AI agent',
+  allowance: 'Family',
+  card: 'Card',
+}
+
+const DAY = 86_400_000
+
+/**
+ * What an agent paid on each of the last seven days, from the payments Ren made for it. A weekly
+ * key shows the days of its week (today in raspberry, the days still to come empty); a daily key
+ * shows the week up to today.
+ */
+function SpentDays({ keyView: key, payments }: { keyView: KeyView; payments: KeyPaymentView[] }) {
+  const midnight = new Date()
+  midnight.setHours(24, 0, 0, 0)
+  const end =
+    key.period === 'week' && key.period_ends_at ? Date.parse(key.period_ends_at) : +midnight
+  const start = end - 7 * DAY
+  const now = Date.now()
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const from = start + i * DAY
+    const sum = payments
+      .filter((p) => p.status === 'paid')
+      .map((p) => ({ at: Date.parse(p.created_at), amount: Number(p.amount) }))
+      .filter((p) => p.at >= from && p.at < from + DAY)
+      .reduce((total, p) => total + p.amount, 0)
+    return { from, sum, today: now >= from && now < from + DAY, ahead: from > now }
+  })
+  // Against the key's own limit, so a bar shows how much of it went that day.
+  const top = Math.max(Number(key.limit), ...days.map((d) => d.sum), 0.01)
+  return (
+    <div className="sp-days" role="img" aria-label="What it paid each day">
+      {days.map((d) => (
+        <span
+          key={d.from}
+          className={`sp-day${d.today ? ' sp-today' : ''}${d.ahead ? ' sp-ahead' : ''}`}
+        >
+          <span className="sp-bar">
+            <i
+              style={{ height: `${d.sum > 0 ? Math.max(8, Math.round((d.sum / top) * 100)) : 0}%` }}
+            />
+          </span>
+          <small>{new Date(d.from).toLocaleDateString([], { weekday: 'narrow' })}</small>
+        </span>
+      ))}
+    </div>
+  )
 }
 
 // ── Home ────────────────────────────────────────────────────────────────────────────────────
@@ -118,7 +172,36 @@ export function KeysCard() {
 
 // ── The list ────────────────────────────────────────────────────────────────────────────────
 
-/** Signed out of the keys: one tap opens them with the passkey. */
+/** Your own passkey: the one key with no limit. */
+function Passkey() {
+  return (
+    <div className="sf-passkey">
+      <span className="sf-you" aria-hidden="true">
+        <Icon name="face" size={18} />
+      </span>
+      <span className="w-entry-text">
+        <span className="w-entry-name">Your passkey</span>
+        <span className="w-entry-sub">Full access. Only you hold it.</span>
+      </span>
+      <span className="sf-you-chip">You</span>
+    </div>
+  )
+}
+
+/** A key's outline under the glass, before your passkey shows the real ones. */
+function Ghost({ short: shorter }: { short?: boolean }) {
+  return (
+    <div className="sf-ghost">
+      <span className="sf-ghost-disc" />
+      <span className="sf-ghost-bars">
+        <span className="sf-ghost-bar" style={{ width: shorter ? '42%' : '58%' }} />
+        <span className="sf-ghost-bar" style={{ width: shorter ? '66%' : '80%' }} />
+      </span>
+    </div>
+  )
+}
+
+/** Signed out of the keys: your passkey, the outline of the rest, and one tap to open them. */
 function KeysLocked() {
   const { keys } = useWallet()
   const [problem, setProblem] = useState<string | null>(null)
@@ -131,197 +214,225 @@ function KeysLocked() {
     }
   }
   return (
-    <div className="w-keys-locked">
-      <button
-        type="button"
-        className="pill pill-block"
-        data-tone="ink"
-        disabled={keys.status === 'signing-in'}
-        onClick={() => void signIn()}
-      >
-        <span className="pill-label">
-          {keys.status === 'signing-in' ? 'Opening…' : 'Show your keys'}
-        </span>
-        <span className="pill-cap">
-          <Icon name="face" size={18} />
-        </span>
-      </button>
-      <p className="w-fine w-center">Your passkey signs you in. It moves no money.</p>
+    <>
+      <SheetHead>Your keys</SheetHead>
+      <div className="sf-locked">
+        <Passkey />
+        <div className="sf-ghosts" aria-hidden="true">
+          <Ghost />
+          <Ghost short />
+        </div>
+        <button
+          type="button"
+          className="pill"
+          data-tone="coral"
+          disabled={keys.status === 'signing-in'}
+          onClick={() => void signIn()}
+        >
+          <span className="pill-label">
+            {keys.status === 'signing-in' ? 'Opening…' : 'Show your keys'}
+          </span>
+          <span className="pill-cap">
+            <Icon name="face" size={18} />
+          </span>
+        </button>
+      </div>
+      <p className="sf-note">Your passkey signs you in. It moves no money.</p>
       {problem ? <p className="form-error">{problem}</p> : null}
+    </>
+  )
+}
+
+/**
+ * Who can spend, as faces on the field: you first, then each key that can spend today. Before
+ * your passkey opens the keys only you are known, and a locked face stands in for the rest.
+ */
+function Holders({ keys }: { keys: KeyView[] | null }) {
+  const shown = (keys ?? []).slice(0, 4)
+  const more = (keys?.length ?? 0) - shown.length
+  const line =
+    keys === null
+      ? 'Show your keys to see who else can'
+      : keys.length === 0
+        ? 'Only you, for now'
+        : `You and ${keys.length} ${keys.length === 1 ? 'key' : 'keys'}`
+  return (
+    <div className="sf-holders">
+      <div className="sf-faces" aria-hidden="true">
+        <span className="sf-face sf-face-you">
+          <Icon name="face" size={20} />
+        </span>
+        {shown.map((k) => (
+          <span key={k.id} className={`sf-face sf-face-${k.kind}`}>
+            <Icon name={KIND[k.kind].icon} size={19} />
+          </span>
+        ))}
+        {more > 0 ? <span className="sf-face sf-face-glass">+{more}</span> : null}
+        {keys === null ? (
+          <span className="sf-face sf-face-glass">
+            <Icon name="lock" size={18} />
+          </span>
+        ) : null}
+      </div>
+      <p>{line}</p>
     </div>
   )
 }
 
+/**
+ * The keys' own screen, as on the iPhone (apps/mobile src/app/keys/index.tsx): who can spend on the
+ * raspberry field, then on the sheet anything waiting for you, your keys, and new ones.
+ */
 export function KeysScreen() {
   const { keys, profile } = useWallet()
   if (!profile) return null
 
+  const ready = keys.status === 'ready'
   const live = keys.given.filter((k) => k.status !== 'revoked')
   const removed = keys.given.filter((k) => k.status === 'revoked')
+  const spending = live.filter((k) => k.status === 'active' && !ended(k))
 
   return (
-    <div className="w-screen w-keys-screen">
-      <ScreenHead title="Keys" />
-
-      <section className="w-keys-hero">
-        <span className="w-private-label">
-          <Icon name="key" size={16} /> Who can spend
-        </span>
-        <h2>Your dollars, your rules</h2>
-        <p>
-          Give an AI agent or a person a key with its own limit. {chainName} enforces every limit,
-          and any key freezes in one tap.
+    <FieldPage>
+      <ScreenField title="Keys">
+        <FieldLabel icon="key">Who can spend</FieldLabel>
+        <p className="sf-title">
+          Your dollars,
+          <br />
+          your rules
         </p>
-        <Art name="reni-key" size={100} className="w-keys-hero-reni" />
-      </section>
+        <Holders keys={ready ? spending : null} />
+      </ScreenField>
 
-      {keys.status === 'unavailable' ? (
-        <p className="w-sheet-problem" role="alert">
-          <Icon name="info" size={18} />
-          Keys aren’t switched on for this site yet.
-        </p>
-      ) : keys.status !== 'ready' ? (
-        <KeysLocked />
-      ) : (
-        <>
-          {keys.approvals.length ? (
+      <Sheet
+        main={
+          keys.status === 'unavailable' ? (
+            <p className="w-sheet-problem" role="alert">
+              <Icon name="info" size={18} />
+              Keys aren’t switched on for this site yet.
+            </p>
+          ) : !ready ? (
+            <KeysLocked />
+          ) : (
             <>
-              <h2 className="w-section">Waiting for you</h2>
-              <div className="w-asks">
-                {keys.approvals.map((payment) => (
-                  <Ask key={payment.id} payment={payment} />
-                ))}
+              {keys.approvals.length ? (
+                <>
+                  <SheetHead>Waiting for you</SheetHead>
+                  <div className="w-asks">
+                    {keys.approvals.map((payment) => (
+                      <Ask key={payment.id} payment={payment} />
+                    ))}
+                  </div>
+                </>
+              ) : null}
+
+              <SheetHead>Your keys</SheetHead>
+              <div className="sf-keys">
+                <div className="sf-group">
+                  <Passkey />
+                </div>
+                {live.length ? (
+                  <div className="sf-group">
+                    {live.map((key) => (
+                      <KeyRow key={key.id} keyView={key} />
+                    ))}
+                  </div>
+                ) : null}
               </div>
+
+              <SheetHead>New key</SheetHead>
+              <div className="sf-group">
+                <NewRow
+                  href="/wallet/keys/agent"
+                  icon="code"
+                  label="New agent key"
+                  sub="For Claude or any AI agent"
+                />
+                <NewRow
+                  href="/wallet/keys/allowance"
+                  icon="user"
+                  label="Give an allowance"
+                  sub="A weekly limit for someone"
+                />
+              </div>
+
+              {keys.received.length ? (
+                <>
+                  <SheetHead>Given to you</SheetHead>
+                  <div className="sf-group">
+                    {keys.received.map((key) => (
+                      <KeyRow key={key.id} keyView={key} received />
+                    ))}
+                  </div>
+                </>
+              ) : null}
+
+              {removed.length ? (
+                <details className="w-keys-removed">
+                  <summary>Removed ({removed.length})</summary>
+                  <div className="sf-group">
+                    {removed.map((key) => (
+                      <KeyRow key={key.id} keyView={key} />
+                    ))}
+                  </div>
+                </details>
+              ) : null}
             </>
-          ) : null}
-
-          <div className="w-keys-new">
-            <NewTile
-              href="/wallet/keys/agent"
-              icon="code"
-              label="New agent key"
-              sub="For Claude or any AI agent"
+          )
+        }
+        side={
+          <>
+            <SheetHead>How keys work</SheetHead>
+            <FactList
+              label="How keys work"
+              facts={[
+                {
+                  icon: 'lock',
+                  title: `${chainName} enforces the limit`,
+                  text: 'A key pays only in dollars, up to its limit each day or week, until its end date. Not even Ren can raise it.',
+                },
+                {
+                  icon: 'bell',
+                  title: 'Agents ask before big payments',
+                  text: 'Above the line you set, an agent waits for your yes before it pays.',
+                },
+                {
+                  icon: 'key',
+                  title: 'Freeze in one tap',
+                  text: `Freezing stops a key at once and sets its limit on ${chainName} to zero. Removing it is for good.`,
+                },
+              ]}
             />
-            <NewTile
-              href="/wallet/keys/allowance"
-              icon="user"
-              label="Give an allowance"
-              sub="A weekly limit for someone"
-              tone="teal"
-            />
-          </div>
-
-          <h2 className="w-section">Your keys</h2>
-          <div className="w-entries">
-            <div className="w-entry w-keyrow">
-              <span className="w-keybadge w-keybadge-you" aria-hidden="true">
-                <Icon name="face" size={18} />
-              </span>
-              <span className="w-entry-text">
-                <span className="w-entry-name">Your passkey</span>
-                <span className="w-entry-sub">Full access. Only you hold it.</span>
-              </span>
-              <span className="w-chip w-chip-ink">You</span>
-            </div>
-            {live.map((key) => (
-              <KeyRow key={key.id} keyView={key} />
-            ))}
-          </div>
-          {live.length === 0 ? (
-            <p className="w-quiet">Only your passkey can spend this wallet’s dollars right now.</p>
-          ) : null}
-
-          {keys.received.length ? (
-            <>
-              <h2 className="w-section">Given to you</h2>
-              <div className="w-entries">
-                {keys.received.map((key) => (
-                  <KeyRow key={key.id} keyView={key} received />
-                ))}
-              </div>
-            </>
-          ) : null}
-
-          {removed.length ? (
-            <details className="w-keys-removed">
-              <summary>Removed ({removed.length})</summary>
-              <div className="w-entries">
-                {removed.map((key) => (
-                  <KeyRow key={key.id} keyView={key} />
-                ))}
-              </div>
-            </details>
-          ) : null}
-        </>
-      )}
-
-      <section className="w-howpriv" aria-label="How keys work">
-        <h2 className="w-section">How keys work</h2>
-        <ul>
-          <li>
-            <span className="w-howpriv-icon">
-              <Icon name="shield" size={18} />
-            </span>
-            <span>
-              <strong>{chainName} enforces the limit</strong>
-              <span>
-                Each key is an access key on your wallet. It can only pay in dollars, up to its
-                limit each day or week, until its end date. Not even Ren can raise it.
-              </span>
-            </span>
-          </li>
-          <li>
-            <span className="w-howpriv-icon">
-              <Icon name="bell" size={18} />
-            </span>
-            <span>
-              <strong>Agents ask before big payments</strong>
-              <span>
-                Ren checks an agent’s rules before it signs: the most a payment can be, and above
-                what it waits for your yes.
-              </span>
-            </span>
-          </li>
-          <li>
-            <span className="w-howpriv-icon">
-              <Icon name="lock" size={18} />
-            </span>
-            <span>
-              <strong>Freeze in one tap</strong>
-              <span>
-                Freezing stops a key at once and sets its limit on {chainName} to zero. Removing it
-                is for good.
-              </span>
-            </span>
-          </li>
-        </ul>
-      </section>
-    </div>
+          </>
+        }
+      />
+    </FieldPage>
   )
 }
 
-function NewTile({
+/** A new key, a row in one card: what it is, who it's for, and a plus. */
+function NewRow({
   href,
   icon,
   label,
   sub,
-  tone,
 }: {
   href: string
   icon: IconName
   label: string
   sub: string
-  tone?: 'teal'
 }) {
   return (
-    <Link href={href} className={`w-privact w-keynew${tone ? ` w-keynew-${tone}` : ''}`}>
-      <span className="w-privact-disc">
-        <Icon name={icon} size={18} />
+    <Link href={href} className="sf-newrow">
+      <span className="sf-fact-disc" aria-hidden="true">
+        <Icon name={icon} size={19} />
       </span>
-      <span className="w-privact-label">{label}</span>
-      <span className="w-privact-sub">{sub}</span>
-      <span className="w-keynew-plus" aria-hidden="true">
-        <Icon name="plus" size={16} />
+      <span className="w-entry-text">
+        <span className="w-entry-name">{label}</span>
+        <span className="w-entry-sub">{sub}</span>
+      </span>
+      <span className="sf-plus" aria-hidden="true">
+        <Icon name="plus" size={14} />
       </span>
     </Link>
   )
@@ -429,7 +540,7 @@ function Ask({ payment }: { payment: KeyPaymentView }) {
 // ── One key ─────────────────────────────────────────────────────────────────────────────────
 
 export function KeyScreen({ id }: { id: string }) {
-  const { keys, profile, network } = useWallet()
+  const { keys, profile, network, contacts } = useWallet()
   const router = useRouter()
   const key = keys.given.find((k) => k.id === id) ?? keys.received.find((k) => k.id === id)
   const mine = Boolean(key && profile && key.owner.toLowerCase() === profile.address.toLowerCase())
@@ -438,7 +549,8 @@ export function KeyScreen({ id }: { id: string }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [token, setToken] = useState<string | null>(null)
-  const [confirmRemove, setConfirmRemove] = useState(false)
+  const [tray, setTray] = useState<'limit' | 'remove' | null>(null)
+  const connectRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
     if (keys.status === 'signed-out') void keys.signInOnce().catch(() => {})
@@ -488,292 +600,249 @@ export function KeyScreen({ id }: { id: string }) {
     setProblem(null)
     try {
       await run()
+      return true
     } catch (error) {
       setProblem(moveProblem(error, 'It didn’t go through. Nothing changed.'))
+      return false
     } finally {
       setBusy(null)
     }
   }
 
-  const kind = KIND[key.kind]
   const live = key.status === 'active' && !ended(key)
-  const [whole, cents] = dollars(live ? key.remaining : key.status === 'frozen' ? '0' : key.limit)
-    .slice(1)
-    .split('.')
+  const frozen = key.status === 'frozen' && !ended(key)
+  const name = key.kind === 'allowance' && key.holder_name ? key.holder_name : key.label
+  const gone = key.status === 'revoked' || ended(key)
+  const manage = mine && !gone && key.status !== 'pending'
+  const agent = mine && key.kind === 'agent'
   const command = keys.connect
     ? `claude mcp add --transport http ren ${keys.connect.mcp_url} --header "Authorization: Bearer ${token ?? 'YOUR_TOKEN'}"`
     : null
+  const back = () => (window.history.length > 1 ? router.back() : router.push('/wallet'))
+  const closeTray = () => busy === null && setTray(null)
+  const paid = (payments ?? []).filter((p) => p.status === 'paid')
+  const weekTotal = paid
+    .filter((p) => Date.parse(p.created_at) > Date.now() - 7 * DAY)
+    .reduce((total, p) => total + Number(p.amount), 0)
 
   return (
-    <div className="w-screen w-key-screen">
-      <ScreenHead title={key.label} back="/wallet/keys" />
+    <div className="w-screen w-key-screen sp kd">
+      <ScreenHead title={mine ? SAY_KIND[key.kind] : `From ${short(key.owner)}`} onBack={back} />
 
-      <section
-        className={`w-keyhero w-keyhero-${key.kind}`}
-        aria-label={`${key.label}, ${standing(key)}`}
-      >
-        <div className="w-private-top">
-          <span className="w-private-label">
-            <Icon name={kind.icon} size={16} /> {mine ? kind.noun : `From ${short(key.owner)}`}
-          </span>
-          <span className={`w-chip ${live ? 'w-chip-teal' : 'w-chip-ink'}`}>
-            {key.status === 'revoked'
-              ? 'Removed'
-              : ended(key)
-                ? 'Ended'
-                : key.status === 'frozen'
-                  ? 'Frozen'
-                  : key.status === 'pending'
-                    ? 'Not on yet'
-                    : 'Active'}
-          </span>
+      <KeyHero keyView={key} name={name} />
+
+      {manage ? (
+        <div className="kd-actions">
+          <KeyAction
+            label={frozen ? 'Unfreeze' : 'Freeze'}
+            lit={frozen}
+            busy={busy === 'freeze' || busy === 'unfreeze'}
+            disabled={busy !== null}
+            onClick={() =>
+              void act(frozen ? 'unfreeze' : 'freeze', () =>
+                frozen ? keys.unfreeze(key) : keys.freeze(key),
+              )
+            }
+          >
+            <Snow size={22} />
+          </KeyAction>
+          <KeyAction
+            label="Limit"
+            disabled={!live || busy !== null}
+            onClick={() => {
+              setProblem(null)
+              setTray('limit')
+            }}
+          >
+            <Icon name="pen" size={21} />
+          </KeyAction>
+          {agent ? (
+            <KeyAction
+              label="Connect"
+              onClick={() => connectRef.current?.scrollIntoView({ behavior: 'smooth' })}
+            >
+              <Icon name="bolt" size={21} />
+            </KeyAction>
+          ) : null}
+          <KeyAction
+            label="Remove"
+            disabled={busy !== null}
+            onClick={() => {
+              setProblem(null)
+              setTray('remove')
+            }}
+          >
+            <Icon name="trash" size={21} />
+          </KeyAction>
         </div>
-        <p className="w-private-amount">
-          <span className="w-balance-sign">$</span>
-          <span className="w-balance-whole">{whole}</span>
-          <span className="w-balance-cents">.{cents}</span>
-        </p>
-        <p className="w-keyhero-sub">
-          {live
-            ? `left of ${dollars(key.limit)} ${key.period === 'week' ? 'this week' : 'today'}${key.period_ends_at ? `, renews ${new Date(key.period_ends_at).toDateString() === new Date().toDateString() ? clock(key.period_ends_at) : shortDate(key.period_ends_at)}` : ''}`
-            : key.status === 'pending'
-              ? `${dollars(key.limit)} a ${key.period}, once it’s on`
-              : standing(key)}
-        </p>
-        {live ? (
-          <span className="w-keymeter w-keymeter-hero" aria-hidden="true">
-            <span style={{ width: `${Math.round(meter(key) * 100)}%` }} />
-          </span>
-        ) : null}
-        <Art
-          name={key.kind === 'agent' ? 'reni-key' : 'reni-wave'}
-          size={92}
-          className="w-private-reni"
-        />
-      </section>
+      ) : null}
 
-      {problem ? (
+      {problem && tray === null ? (
         <p className="w-sheet-problem" role="alert">
           <Icon name="info" size={18} />
           {problem}
         </p>
       ) : null}
+      {manage && frozen ? <p className="kd-hint">Unfreeze it to change its limit.</p> : null}
 
       {mine && key.kind === 'allowance' && key.status === 'pending' ? (
-        key.holder ? (
-          <div className="w-keycall">
-            <strong>{key.holder_name ?? short(key.holder)} accepted</strong>
-            <span>
-              Switch it on and they can spend up to {dollars(key.limit)} a {key.period} from your
-              dollars.
-            </span>
+        <div className="kd-card kd-call">
+          <strong>
+            {key.holder ? `${key.holder_name ?? short(key.holder)} accepted` : 'Waiting for them'}
+          </strong>
+          <span>
+            {key.holder
+              ? `Switch it on and they can spend up to ${sayUsd(Number(key.limit))} a ${key.period}.`
+              : 'Once they open your link in Ren, you switch it on here.'}
+          </span>
+          {key.holder ? (
             <button
               type="button"
-              className="pill pill-block"
-              data-tone="ink"
+              className="kd-go"
               disabled={busy !== null}
               onClick={() => void act('on', () => keys.switchOn(key))}
             >
-              <span className="pill-label">{busy === 'on' ? 'Switching on…' : 'Switch it on'}</span>
-              <span className="pill-cap">
-                <Icon name="face" size={18} />
-              </span>
+              {busy === 'on' ? 'Switching on…' : 'Switch it on'}
+              <Icon name="face" size={18} />
             </button>
-          </div>
-        ) : (
-          <div className="w-keycall">
-            <strong>Waiting for them</strong>
-            <span>
-              Once they open your link in Ren, you switch it on here. Lost the link? Remove this one
-              and make a new one.
-            </span>
-          </div>
-        )
-      ) : null}
-
-      <dl className="w-facts w-keyfacts">
-        <Fact
-          label="Limit"
-          value={`${dollars(key.limit)} a ${key.period}`}
-          icon="lock"
-          hint={`${chainName} enforces it`}
-        />
-        {key.rules ? (
-          <>
-            <Fact label="Most per payment" value={dollars(key.rules.per_payment)} />
-            <Fact
-              label="Asks you above"
-              value={
-                Number(key.rules.approve_above) >= Number(key.rules.per_payment)
-                  ? 'Never asks'
-                  : dollars(key.rules.approve_above)
-              }
-            />
-            <Fact
-              label="May pay"
-              value={
-                key.rules.payees === 'anyone'
-                  ? 'Anyone'
-                  : `${key.rules.payees.length} wallet${key.rules.payees.length === 1 ? '' : 's'} you listed`
-              }
-            />
-          </>
-        ) : null}
-        {key.kind === 'allowance' && key.holder ? (
-          <Fact
-            label="Held by"
-            value={
-              key.holder_name ? `${key.holder_name} (${short(key.holder)})` : short(key.holder)
-            }
-          />
-        ) : null}
-        <Fact
-          label="Ends"
-          value={new Date(key.expires_at).toLocaleDateString([], {
-            day: 'numeric',
-            month: 'long',
-            year: 'numeric',
-          })}
-        />
-        {key.key_id ? <Fact label={`Key on ${chainName}`} value={short(key.key_id)} /> : null}
-      </dl>
-      {key.key_id && key.status !== 'pending' ? (
-        <a
-          className="w-keylink"
-          href={explorerAddressUrl(network, key.owner)}
-          target="_blank"
-          rel="noreferrer"
-        >
-          See the wallet on {chainName}’s explorer <Icon name="external" size={14} />
-        </a>
-      ) : null}
-
-      {mine && key.kind === 'agent' && key.status !== 'revoked' && key.status !== 'pending' ? (
-        <section className="w-connect" aria-label="Connect your agent">
-          <h2 className="w-section">Connect your agent</h2>
-          <p className="w-quiet">
-            Your agent pays through Ren’s MCP server with this key’s token. Ren keeps the key
-            itself; the token only lets the agent ask.
-          </p>
-          {command ? (
-            <div className="w-snippet">
-              <code>{command}</code>
-              {token ? <CopyButton text={command} label="Copy" /> : null}
-            </div>
           ) : null}
-          {token ? (
-            <p className="w-fine">This token is shown once. The old one stopped working.</p>
-          ) : (
-            <button
-              type="button"
-              className="pill"
-              data-tone="light"
-              disabled={busy !== null}
-              onClick={() => void act('token', async () => setToken(await keys.newToken(key)))}
-            >
-              <span className="pill-label">
-                {busy === 'token' ? 'Making…' : 'Make a new token'}
-              </span>
-              <span className="pill-cap">
-                <Icon name="refresh" size={16} />
-              </span>
-            </button>
-          )}
-        </section>
-      ) : null}
-
-      {mine && key.status !== 'revoked' && key.status !== 'pending' ? (
-        <div className="w-keyactions">
-          {key.status === 'frozen' ? (
-            <button
-              type="button"
-              className="pill pill-block"
-              data-tone="ink"
-              disabled={busy !== null}
-              onClick={() => void act('unfreeze', () => keys.unfreeze(key))}
-            >
-              <span className="pill-label">{busy === 'unfreeze' ? 'Unfreezing…' : 'Unfreeze'}</span>
-              <span className="pill-cap">
-                <Icon name="bolt" size={18} />
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="pill pill-block"
-              data-tone="ink"
-              disabled={busy !== null}
-              onClick={() => void act('freeze', () => keys.freeze(key))}
-            >
-              <span className="pill-label">
-                {busy === 'freeze' ? 'Freezing…' : 'Freeze this key'}
-              </span>
-              <span className="pill-cap">
-                <Icon name="lock" size={18} />
-              </span>
-            </button>
-          )}
-          <p className="w-fine w-center">
-            {sessionCovers(0n)
-              ? 'Your wallet is open, so this needs no passkey.'
-              : 'Your passkey approves it.'}
-          </p>
         </div>
       ) : null}
 
-      {mine && key.status !== 'revoked' ? (
-        confirmRemove ? (
-          <div className="w-keycall w-keycall-danger">
-            <strong>Remove {key.label} for good?</strong>
-            <span>It stops at once and {chainName} revokes it. A removed key can’t come back.</span>
-            <div className="w-ask-buttons">
-              <button
-                type="button"
-                className="pill"
-                data-tone="light"
-                onClick={() => setConfirmRemove(false)}
-              >
-                <span className="pill-label">Keep it</span>
-              </button>
-              <button
-                type="button"
-                className="pill"
-                data-tone="coral"
-                disabled={busy !== null}
-                onClick={() =>
-                  void act('remove', async () => {
-                    await keys.remove(key)
-                    router.push('/wallet/keys')
-                  })
-                }
-              >
-                <span className="pill-label">{busy === 'remove' ? 'Removing…' : 'Remove'}</span>
-              </button>
-            </div>
+      {agent && payments && payments.length > 0 && !gone ? (
+        <section className="kd-section" aria-label="Last 7 days">
+          <h2 className="kd-h">Last 7 days</h2>
+          <div className="kd-card">
+            <p className="kd-week-total">
+              <strong>${weekTotal.toFixed(2)}</strong> paid
+            </p>
+            <SpentDays keyView={key} payments={payments} />
           </div>
-        ) : (
-          <button
-            type="button"
-            className="w-textbutton w-textbutton-danger"
-            onClick={() => setConfirmRemove(true)}
-          >
-            <Icon name="trash" size={16} /> Remove this key
-          </button>
-        )
+        </section>
       ) : null}
 
-      {mine && key.kind === 'agent' ? (
-        <>
-          <h2 className="w-section">What it paid</h2>
+      {key.rules && !gone ? (
+        <section className="kd-section">
+          <h2 className="kd-h">Where {key.kind === 'agent' ? 'it' : name} can pay</h2>
+          <div className="sp-chips">
+            {key.rules.payees === 'anyone' ? (
+              <span className="sp-chip">
+                <Icon name="globe" size={15} /> Anyone
+              </span>
+            ) : (
+              key.rules.payees.map((payee) => {
+                const known = contacts.find((c) => c.address.toLowerCase() === payee.toLowerCase())
+                return (
+                  <span key={payee} className="sp-chip">
+                    <Avatar name={known?.name ?? payee} id={payee} size={22} />
+                    {known?.name ?? short(payee)}
+                  </span>
+                )
+              })
+            )}
+          </div>
+        </section>
+      ) : null}
+
+      <section className="kd-section">
+        <h2 className="kd-h">Rules</h2>
+        <div className="sp-set kd-rules">
+          <div className="sp-row">
+            <span className="sp-row-name">Limit</span>
+            <span className="sp-row-value">
+              {sayUsd(Number(key.limit))} a {key.period}
+            </span>
+          </div>
+          {key.rules ? (
+            <>
+              <div className="sp-row">
+                <span className="sp-row-name">Most per payment</span>
+                <span className="sp-row-value">{sayUsd(Number(key.rules.per_payment))}</span>
+              </div>
+              <div className="sp-row">
+                <span className="sp-row-name">Asks you above</span>
+                <span className="sp-row-value">
+                  {Number(key.rules.approve_above) >= Number(key.rules.per_payment)
+                    ? 'Never asks'
+                    : sayUsd(Number(key.rules.approve_above))}
+                </span>
+              </div>
+            </>
+          ) : null}
+          {key.kind === 'allowance' && key.holder ? (
+            <div className="sp-row">
+              <span className="sp-row-name">Held by</span>
+              <span className="sp-row-value">{key.holder_name ?? short(key.holder)}</span>
+            </div>
+          ) : null}
+          <div className="sp-row">
+            <span className="sp-row-name">{ended(key) ? 'Ended' : 'Ends'}</span>
+            <span className="sp-row-value">
+              {new Date(key.expires_at).toLocaleDateString([], {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+              })}
+            </span>
+          </div>
+          {key.key_id && key.status !== 'pending' ? (
+            <a
+              className="sp-row sp-row-link"
+              href={explorerAddressUrl(network, key.owner)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <span className="sp-row-name">Key on {chainName}</span>
+              <span className="sp-row-value">
+                {short(key.key_id)} <Icon name="external" size={14} />
+              </span>
+            </a>
+          ) : null}
+        </div>
+      </section>
+
+      {agent && !gone && key.status !== 'pending' ? (
+        <section className="kd-section" aria-label="Connect your agent" ref={connectRef}>
+          <h2 className="kd-h">Connect your agent</h2>
+          <div className="kd-card w-connect">
+            <p className="w-quiet">
+              Your agent pays through Ren with this token. {chainName} still holds the limit.
+            </p>
+            {command ? (
+              <div className="w-snippet">
+                <code>{command}</code>
+                {token ? <CopyButton text={command} label="Copy" /> : null}
+              </div>
+            ) : null}
+            {token ? (
+              <p className="w-fine">Shown once. The old token stopped working.</p>
+            ) : (
+              <button
+                type="button"
+                className="kd-quiet"
+                disabled={busy !== null}
+                onClick={() => void act('token', async () => setToken(await keys.newToken(key)))}
+              >
+                <Icon name="refresh" size={16} />
+                {busy === 'token' ? 'Making…' : 'Make a new token'}
+              </button>
+            )}
+          </div>
+        </section>
+      ) : null}
+
+      {agent ? (
+        <section className="kd-section">
+          <h2 className="kd-h">What it paid</h2>
           {payments === null && paymentsFailed ? (
             <p className="w-quiet">Its payments didn’t load. Ren keeps trying.</p>
           ) : payments === null ? (
             <p className="w-quiet">Loading…</p>
           ) : payments.length === 0 ? (
             <div className="w-empty w-empty-art">
-              <Art name="reni-sleep" size={110} className="w-bob" />
+              <Art name="reni-sleep" size={96} className="w-bob" />
               <strong>Nothing yet</strong>
-              <span>Every payment it makes, or asks for, or is refused, shows up here.</span>
+              <span>Its payments show up here.</span>
             </div>
           ) : (
             <div className="w-entries">
@@ -782,8 +851,348 @@ export function KeyScreen({ id }: { id: string }) {
               ))}
             </div>
           )}
-        </>
+        </section>
       ) : null}
+
+      {tray === 'limit' ? (
+        <KeyTray label={`${name}’s limit`} locked={busy !== null} onClose={closeTray}>
+          {(close) => (
+            <LimitPicker
+              keyView={key}
+              name={name}
+              busy={busy === 'limit'}
+              problem={problem}
+              onClose={close}
+              onSave={(limit) =>
+                void act('limit', () => keys.setLimit(key, limit)).then(
+                  (done) => done && setTray(null),
+                )
+              }
+            />
+          )}
+        </KeyTray>
+      ) : null}
+      {tray === 'remove' ? (
+        <KeyTray label={`Remove ${name}`} locked={busy !== null} onClose={closeTray}>
+          {(close) => (
+            <div className="kd-remove">
+              <Art name="reni-oops" size={104} />
+              <strong>Remove {name}?</strong>
+              <span>It stops now, and {chainName} revokes the key for good.</span>
+              {problem ? (
+                <p className="kd-problem" role="alert">
+                  {problem}
+                </p>
+              ) : null}
+              <div className="kd-two">
+                <button type="button" className="kd-keep" onClick={close}>
+                  Keep it
+                </button>
+                <button
+                  type="button"
+                  className="kd-go"
+                  disabled={busy !== null}
+                  onClick={() =>
+                    void act('remove', () => keys.remove(key)).then((done) => {
+                      if (done) router.push('/wallet')
+                    })
+                  }
+                >
+                  {busy === 'remove' ? 'Removing…' : 'Remove'}
+                </button>
+              </div>
+            </div>
+          )}
+        </KeyTray>
+      ) : null}
+    </div>
+  )
+}
+
+/** "just now", "10 min ago", "3 h ago", "2 days ago". */
+function ago(iso: string | null): string | null {
+  if (!iso) return null
+  const minutes = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000))
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours} h ago`
+  const days = Math.round(hours / 24)
+  return `${days} day${days === 1 ? '' : 's'} ago`
+}
+
+/** The key itself, the same card as Home's front one, grown: who, what's left, the bar, Tempo. */
+function KeyHero({ keyView: key, name }: { keyView: KeyView; name: string }) {
+  const on = key.status === 'active' && !ended(key)
+  const frozen = key.status === 'frozen' && !ended(key)
+  const limit = Number(key.limit)
+  const left = key.remaining === null ? limit : Number(key.remaining)
+  const fill = on && limit > 0 ? Math.min(1, left / limit) : 0
+  const [whole, cents] = left.toFixed(2).split('.')
+  const used = ago(key.last_used_at)
+  const per = key.period === 'week' ? 'this week' : 'today'
+  // Within a day it refills at a time ("00:00"); further off, on a day ("Thu").
+  const refills = key.period_ends_at
+    ? Date.parse(key.period_ends_at) - Date.now() < DAY
+      ? clock(key.period_ends_at)
+      : new Date(key.period_ends_at).toLocaleDateString([], { weekday: 'short' })
+    : null
+  const state =
+    key.status === 'revoked'
+      ? 'Removed'
+      : ended(key)
+        ? 'Ended'
+        : frozen
+          ? 'Frozen'
+          : key.status === 'pending'
+            ? 'Not on yet'
+            : null
+  return (
+    <section
+      className={`kd-hero${on ? '' : ' kd-hero-off'}`}
+      aria-live="polite"
+      aria-label={
+        on ? `${name}: $${left.toFixed(2)} left of ${sayUsd(limit)} ${per}` : `${name}: ${state}`
+      }
+    >
+      <div className="kd-hero-head">
+        {key.kind === 'allowance' ? (
+          <Avatar name={name} id={key.holder ?? key.id} size={48} />
+        ) : (
+          <span className="kd-face" aria-hidden="true">
+            <Icon name={KIND[key.kind].icon} size={22} />
+          </span>
+        )}
+        <span className="kd-who">
+          <strong>{name}</strong>
+          <span>
+            {SAY_KIND[key.kind]} · {used ? `used ${used}` : 'not used yet'}
+          </span>
+        </span>
+        {state ? (
+          <span className={`kd-state${frozen ? ' kd-state-frozen' : ''}`}>
+            {frozen ? <Snow size={12} /> : null}
+            {state}
+          </span>
+        ) : null}
+      </div>
+      {on ? (
+        <>
+          <p className="kd-amount" aria-hidden="true">
+            <span className="kd-whole">
+              $<Odometer value={Number(whole).toLocaleString('en-US')} />
+            </span>
+            <span className="kd-cents">.{cents}</span>
+          </p>
+          <p className="kd-left">
+            left of {sayUsd(limit)} {per}
+          </p>
+          <span className="kd-bar" aria-hidden="true">
+            <i style={{ width: `${Math.round(fill * 1000) / 10}%` }} />
+          </span>
+        </>
+      ) : (
+        <div className="kd-off">
+          <p>
+            <strong>{sayUsd(limit)}</strong> a {key.period}
+          </p>
+          <span>
+            {frozen
+              ? 'Nothing leaves until you unfreeze it.'
+              : key.status === 'pending'
+                ? key.holder
+                  ? 'Switch it on below.'
+                  : 'Waiting for them to accept.'
+                : key.status === 'revoked'
+                  ? 'This key can’t spend again.'
+                  : 'Its time ran out.'}
+          </span>
+        </div>
+      )}
+      <p className="kd-foot">
+        <Icon name="lock" size={13} />
+        <span>
+          Set on {chainName}. {key.kind === 'allowance' ? 'They' : 'It'} can’t raise it.
+        </span>
+        {on && refills ? <span className="kd-refills">Refills {refills}</span> : null}
+      </p>
+    </section>
+  )
+}
+
+/** A round button under the card: freeze, limit, connect, remove. */
+function KeyAction({
+  label,
+  lit,
+  busy,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string
+  lit?: boolean
+  busy?: boolean
+  disabled?: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      className={`kd-action${lit ? ' kd-action-lit' : ''}${busy ? ' kd-action-busy' : ''}`}
+      aria-pressed={lit === undefined ? undefined : lit}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <span className="kd-disc">{children}</span>
+      <span className="kd-action-label">{label}</span>
+    </button>
+  )
+}
+
+/** A tray over the screen: rises from the bottom (a floating panel on wide screens). */
+function KeyTray({
+  label,
+  locked,
+  onClose,
+  children,
+}: {
+  label: string
+  locked: boolean
+  onClose: () => void
+  children: (close: () => void) => ReactNode
+}) {
+  const [closing, setClosing] = useState(false)
+  const close = useCallback(() => {
+    if (locked) return
+    setClosing(true)
+    setTimeout(onClose, 240)
+  }, [locked, onClose])
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    window.addEventListener('keydown', onKeyDown)
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = overflow
+    }
+  }, [close])
+  return (
+    <>
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Close"
+        className={`w-sheet-scrim${closing ? ' w-sheet-out' : ''}`}
+        onClick={close}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        className={`w-sheet kd-tray${closing ? ' w-sheet-out' : ''}`}
+      >
+        <button type="button" className="w-sheet-grab" aria-label="Close" onClick={close} />
+        {children(close)}
+      </div>
+    </>
+  )
+}
+
+/** Limits to pick from in one tap; the steppers move in fives between them. */
+const QUICK = [10, 25, 50, 100]
+const MAX_LIMIT = 1000
+
+/** "1,250" or "12.50": a limit as the dial shows it. */
+const dialUsd = (value: number) =>
+  Number.isInteger(value) ? value.toLocaleString('en-US') : value.toFixed(2)
+
+/**
+ * A new limit: one big number, nudged in fives or picked in one tap, then set on Tempo with the
+ * passkey. Only a key that is on can take one; a frozen key is unfrozen first.
+ */
+function LimitPicker({
+  keyView: key,
+  name,
+  busy,
+  problem,
+  onClose,
+  onSave,
+}: {
+  keyView: KeyView
+  name: string
+  busy: boolean
+  problem: string | null
+  onClose: () => void
+  onSave: (limit: string) => void
+}) {
+  const current = Number(key.limit)
+  const [value, setValue] = useState(current)
+  const per = key.period === 'week' ? 'a week' : 'a day'
+  const step = (by: number) =>
+    setValue((v) => Math.min(MAX_LIMIT, Math.max(5, Math.round(v / 5) * 5 + by)))
+  const same = value === current
+  return (
+    <div className="kd-limit">
+      <div className="kd-tray-head">
+        <strong>{name}’s limit</strong>
+        <button type="button" className="kd-close" aria-label="Close" onClick={onClose}>
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+      <div className="kd-dial">
+        <button
+          type="button"
+          className="kd-step"
+          aria-label="Five dollars less"
+          disabled={value <= 5}
+          onClick={() => step(-5)}
+        >
+          <Icon name="minus" size={20} />
+        </button>
+        <div className="kd-dial-mid">
+          <p className="kd-dial-number" aria-live="polite">
+            $<Odometer value={dialUsd(value)} />
+          </p>
+          <span>{per}</span>
+        </div>
+        <button
+          type="button"
+          className="kd-step"
+          aria-label="Five dollars more"
+          disabled={value >= MAX_LIMIT}
+          onClick={() => step(5)}
+        >
+          <Icon name="plus" size={20} />
+        </button>
+      </div>
+      <fieldset className="kd-quick" aria-label="Pick a limit">
+        {QUICK.map((amount) => (
+          <button
+            key={amount}
+            type="button"
+            aria-pressed={amount === value}
+            onClick={() => setValue(amount)}
+          >
+            ${amount}
+          </button>
+        ))}
+      </fieldset>
+      {problem ? (
+        <p className="kd-problem" role="alert">
+          {problem}
+        </p>
+      ) : null}
+      <button
+        type="button"
+        className="kd-go"
+        disabled={same || busy}
+        onClick={() => onSave(String(value))}
+      >
+        {busy ? `Setting it on ${chainName}…` : `Set it on ${chainName}`}
+        <Icon name="face" size={18} />
+      </button>
     </div>
   )
 }
@@ -811,15 +1220,13 @@ function PaymentRow({ payment }: { payment: KeyPaymentView }) {
     payment.kind === 'mpp' ? 'Paid request' : payment.kind === 'charge' ? 'Shop charge' : 'Payment'
   return (
     <div className={`w-entry w-keypay${payment.status === 'paid' ? '' : ' w-keypay-quiet'}`}>
-      <span
-        className={`w-keybadge w-keybadge-${payment.kind === 'mpp' ? 'agent' : 'allowance'}`}
-        aria-hidden="true"
-      >
-        <Icon
-          name={payment.kind === 'mpp' ? 'globe' : payment.kind === 'charge' ? 'stall' : 'send'}
-          size={17}
-        />
-      </span>
+      {payment.kind === 'pay' ? (
+        <Avatar name={where} id={payment.to} size={44} />
+      ) : (
+        <span className="sp-payicon" aria-hidden="true">
+          <Icon name={payment.kind === 'mpp' ? 'globe' : 'stall'} size={18} />
+        </span>
+      )}
       <span className="w-entry-text">
         <span className="w-entry-name">{where}</span>
         <span className="w-entry-sub">
@@ -838,23 +1245,27 @@ function PaymentRow({ payment }: { payment: KeyPaymentView }) {
 
 // ── Making keys ─────────────────────────────────────────────────────────────────────────────
 
-/** The sheet both "new" flows open in, over the Keys list. */
-function KeySheet({
+/** The sheet the "new key" flows open in, over the Keys list (or over Home, for the picker). */
+export function KeySheet({
   label,
   busy,
   children,
+  behind,
+  closeTo = '/wallet/keys',
 }: {
   label: string
   busy: boolean
   children: ReactNode
+  behind?: ReactNode
+  closeTo?: string
 }) {
   const router = useRouter()
   const [closing, setClosing] = useState(false)
   const close = useCallback(() => {
     if (busy) return
     setClosing(true)
-    setTimeout(() => router.push('/wallet/keys'), 260)
-  }, [busy, router])
+    setTimeout(() => router.push(closeTo), 260)
+  }, [busy, router, closeTo])
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => e.key === 'Escape' && close()
     window.addEventListener('keydown', onKeyDown)
@@ -868,7 +1279,7 @@ function KeySheet({
   return (
     <>
       <div aria-hidden="true" inert>
-        <KeysScreen />
+        {behind ?? <KeysScreen />}
       </div>
       <button
         type="button"
@@ -956,6 +1367,11 @@ export function AgentSheet() {
   const [limit, setLimit] = useState('20')
   const [period, setPeriod] = useState<'day' | 'week'>('day')
   const [perPayment, setPerPayment] = useState('5')
+  // Home's agent card can hand over the daily limit picked there.
+  useEffect(() => {
+    const picked = new URLSearchParams(window.location.search).get('limit')
+    if (picked && amountOk(picked)) setLimit(picked)
+  }, [])
   const [approveAbove, setApproveAbove] = useState('1')
   const [days, setDays] = useState(30)
   const [onlyListed, setOnlyListed] = useState(false)

@@ -2,17 +2,13 @@
 
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
-import { Art, Icon, Pill } from '@/components/brand'
+import { Icon } from '@/components/brand'
 import type { PaymentIntent, Summary, Terminal } from '@/lib/api'
 import { ago, usd } from '@/lib/format'
-import { DayChart } from './day-chart'
-import { Odometer } from './odometer'
 import { PairSheet } from './pair-sheet'
+import { ShopDay } from './shop-day'
 import { Sources } from './sources'
 import { Tape } from './tape'
-
-const hourName = (h: number) =>
-  h === 0 ? 'midnight' : h < 12 ? `${h}am` : h === 12 ? 'noon' : `${h - 12}pm`
 
 /**
  * The overview, kept live: the total rolls, new payments print on the tape, and the day's
@@ -76,13 +72,7 @@ export function OverviewLive({
     }
   }, [])
 
-  const [whole, cents] = usd(summary.today.total).split('.')
-  const count = summary.today.count
-  const busiest = summary.hourly.reduce<Summary['hourly'][number] | null>(
-    (best, h) => (h.count > 0 && (!best || Number(h.total) > Number(best.total)) ? h : best),
-    null,
-  )
-  const average = count ? Number(summary.today.total) / count : 0
+  const stallToday = (summary.by_stall ?? []).reduce((sum, s) => sum + Number(s.total), 0)
 
   const steps = [
     {
@@ -108,64 +98,22 @@ export function OverviewLive({
   const doneCount = steps.filter((s) => s.done).length + 1
 
   return (
-    <div className="ov">
-      <header className="ov-head">
-        <div className="ov-shop">
-          <Art name="badge-shop" size={56} priority />
-          <div>
-            <h1>{summary.merchant.name}</h1>
-            <p>
-              {new Date().toLocaleDateString([], {
-                weekday: 'long',
-                day: 'numeric',
-                month: 'long',
-              })}
-            </p>
-          </div>
-        </div>
-        <Pill href="/charge" icon="tap" tone="coral" className="ov-charge">
-          New charge
-        </Pill>
-      </header>
-
-      <section className="ov-total" aria-label="Taken today">
-        <div className="ov-total-main">
-          <p className="ov-label">Taken today</p>
-          <p className="ov-amount">
-            <Odometer value={whole ?? '$0'} />
-            <span className="ov-cents">
-              .<Odometer value={cents ?? '00'} />
-            </span>
+    <div className="ov sd">
+      <header className="sd-head">
+        <div>
+          <h1>{summary.merchant.name}</h1>
+          <p>
+            {new Date().toLocaleDateString([], {
+              weekday: 'long',
+              day: 'numeric',
+              month: 'long',
+            })}
+            {summary.last_paid_at ? ` · last sale ${ago(summary.last_paid_at)}` : ''}
           </p>
         </div>
-        <ul className="ov-stats">
-          <li>
-            <span>Payments</span>
-            <strong>{count}</strong>
-          </li>
-          <li>
-            <span>Average</span>
-            <strong>{usd(average)}</strong>
-          </li>
-          <li>
-            <span>Card fees</span>
-            <strong className="ov-stat-zero">$0.00</strong>
-          </li>
-        </ul>
-        {busiest || summary.last_paid_at || summary.open_intents > 0 ? (
-          <div className="ov-chips">
-            {busiest ? <span className="chip">Busiest hour, {hourName(busiest.hour)}</span> : null}
-            {summary.last_paid_at ? (
-              <span className="chip">Last {ago(summary.last_paid_at)}</span>
-            ) : null}
-            {summary.open_intents > 0 ? (
-              <Link href="/dashboard/payments?status=requires_payment" className="chip chip-coral">
-                {summary.open_intents} waiting
-              </Link>
-            ) : null}
-          </div>
-        ) : null}
-      </section>
+      </header>
+
+      <ShopDay summary={summary} />
 
       {next ? (
         <section className="setup" aria-label="Get set up">
@@ -197,7 +145,24 @@ export function OverviewLive({
         </section>
       ) : null}
 
-      <DayChart hourly={summary.hourly} daily={summary.daily} />
+      <div className="sd-tiles">
+        <Link href="/dashboard/payments?status=requires_payment" className="sd-tile">
+          <span className="sd-tile-icon" aria-hidden="true">
+            <Icon name="clock" size={20} />
+          </span>
+          <strong>
+            {summary.open_intents > 0 ? `${summary.open_intents} waiting` : 'Waiting'}
+          </strong>
+          <span>{summary.open_intents > 0 ? 'Charges not paid yet' : 'Every charge is paid'}</span>
+        </Link>
+        <Link href="/dashboard/stalls" className="sd-tile">
+          <span className="sd-tile-icon" aria-hidden="true">
+            <Icon name="stall" size={20} />
+          </span>
+          <strong>{usd(stallToday)}</strong>
+          <span>From your stall pages today</span>
+        </Link>
+      </div>
 
       <Sources
         terminals={terminals}

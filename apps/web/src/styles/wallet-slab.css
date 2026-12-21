@@ -1,0 +1,2704 @@
+/*
+ * Home on one raspberry slab (components/wallet/home-field.tsx, who.tsx): ink type on #FF6F8C,
+ * the balance at full size, how much your keys could spend today as one split bar, the four
+ * things you do as tiles. Under it, on black, who can spend. Flat: no shadows, no glows.
+ */
+
+.home-slab {
+  --rasp: #ff6f8c;
+  --rasp-ink: #1a0710;
+  --rasp-soft: rgba(26, 7, 16, 0.12);
+  --who-ink: #eeecea;
+  --who-muted: #9c9497;
+}
+
+/* ── The slab ──────────────────────────────────────────────────────────────────────────────── */
+
+.slab {
+  position: relative;
+  margin: -0.25rem calc(50% - 50vw) 0;
+  padding: calc(env(safe-area-inset-top, 0px) + 0.85rem) calc(50vw - 50% + 1.25rem) 1.25rem;
+  border-radius: 0 0 2.25rem 2.25rem;
+  background: var(--rasp);
+  color: var(--rasp-ink);
+}
+
+.slab-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 2.75rem;
+}
+
+.slab-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.375rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.slab-dot {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--rasp-ink);
+}
+
+.slab-top-end {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.slab-round,
+.slab-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  color: var(--rasp-ink);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.slab-round {
+  border: 0;
+  background: var(--rasp-soft, rgba(26, 7, 16, 0.12));
+  cursor: pointer;
+}
+
+.slab-face {
+  background: var(--rasp-ink);
+}
+
+.slab-round:active,
+.slab-face:active {
+  transform: scale(0.94);
+}
+
+.slab-bell-dot {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.65rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--rasp-ink);
+}
+
+.slab-money {
+  position: relative;
+}
+
+.slab-reni {
+  position: absolute;
+  top: 0.5rem;
+  right: -0.375rem;
+  width: 7.25rem;
+  height: 7.25rem;
+  pointer-events: none;
+}
+
+.slab .slab-label {
+  position: relative;
+  justify-content: flex-start;
+  margin: 1.25rem 0 0 -0.5rem;
+  color: rgba(26, 7, 16, 0.72);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.slab .slab-amount {
+  --amt: 70px;
+  position: relative;
+  justify-content: flex-start;
+  min-height: calc(var(--amt) * 1.02);
+  margin: 0.125rem 0 0;
+  color: var(--rasp-ink);
+  line-height: 1;
+  letter-spacing: -0.05em;
+}
+
+.slab .slab-amount[data-size="l"] {
+  --amt: 60px;
+}
+
+.slab .slab-amount[data-size="m"] {
+  --amt: 50px;
+}
+
+.slab .slab-amount[data-size="s"] {
+  --amt: 42px;
+}
+
+.slab .hf-sign {
+  margin: 0;
+  color: var(--rasp-ink);
+  font-size: inherit;
+  letter-spacing: -0.05em;
+}
+
+.slab .hf-cents {
+  margin: calc(var(--amt) * 0.42) 0 0 0.125rem;
+  color: rgba(26, 7, 16, 0.45);
+  font-size: calc(var(--amt) * 0.48);
+  letter-spacing: -0.03em;
+}
+
+.slab .hf-wait {
+  background: var(--rasp-soft);
+}
+
+.slab .hf-note {
+  color: rgba(26, 7, 16, 0.72);
+}
+
+.slab .slab-chips {
+  justify-content: flex-start;
+  min-height: 0;
+  margin-top: 0.5rem;
+}
+
+.slab .slab-chips:empty {
+  display: none;
+}
+
+.slab .hf-chip {
+  background: var(--rasp-soft);
+  color: var(--rasp-ink);
+}
+
+.slab .hf-chip-lead,
+.slab .hf-chip-lead strong {
+  color: var(--rasp-ink);
+}
+
+/* How much could leave today, split by who holds each key */
+
+.slab-gatebox {
+  margin-top: 1.125rem;
+}
+
+.slab-gate {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin: 1.125rem 0 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.slab-gatebox .slab-gate {
+  margin: 0;
+}
+
+.slab-gate strong {
+  font-weight: 600;
+}
+
+.slab-gate-aside {
+  flex: none;
+  opacity: 0.62;
+}
+
+.slab-bar {
+  display: flex;
+  gap: 3px;
+  height: 0.75rem;
+  margin-top: 0.625rem;
+}
+
+.slab-bar > span {
+  flex: 1 1 0;
+  min-width: 4px;
+  border-radius: 2px;
+  background: var(--rasp-ink);
+}
+
+.slab-bar > span:first-child {
+  border-radius: 6px 2px 2px 6px;
+}
+
+.slab-bar > span:last-child {
+  border-radius: 2px 6px 6px 2px;
+}
+
+.slab-bar > span:only-child {
+  border-radius: 6px;
+}
+
+.slab-names {
+  display: flex;
+  gap: 3px;
+  margin-top: 0.375rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+.slab-names > span {
+  flex: 1 1 0;
+  min-width: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The four things you do */
+
+.slab-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 1.125rem;
+}
+
+.slab-tile {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 0.5rem;
+  height: 4.5rem;
+  padding: 0 0.25rem;
+  border-radius: 1.375rem;
+  background: var(--rasp-soft);
+  color: var(--rasp-ink);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background-color var(--dur-base) var(--ease-out);
+}
+
+.slab-tile:hover {
+  background: rgba(26, 7, 16, 0.18);
+}
+
+.slab-tile:active {
+  transform: scale(0.96);
+}
+
+.slab-tile-pay,
+.slab-tile-pay:hover {
+  background: var(--rasp-ink);
+  color: var(--rasp);
+}
+
+/* ── Under the slab: plain black, no sheet riding up ───────────────────────────────────────── */
+
+.home-slab .hf-sheet {
+  margin-top: 0;
+  padding-top: 1.375rem;
+  border-radius: 0;
+}
+
+.home-slab .hf-sheet::before {
+  display: none;
+}
+
+.home-slab .hf-sheet-main {
+  gap: 1rem;
+}
+
+.doors-nokeys .door-shop {
+  grid-row: 1;
+  grid-column: 1 / 3;
+}
+
+.doors-nokeys .door-private,
+.doors-nokeys .door-code {
+  grid-row: 1;
+  grid-column: 3;
+}
+
+.doors-nokeys .door-shared {
+  grid-row: 2;
+  grid-column: 1 / 4;
+}
+
+/* ── Home's top: the balance on a vault card, Reni holding the key (home-field.tsx) ─────────── */
+
+.vault-top {
+  display: grid;
+  gap: 0.875rem;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 2.5rem);
+}
+
+/* On a phone the sheet under the card keeps the card's edges. */
+@media (max-width: 1023px) {
+  .home-slab .hf-sheet {
+    padding-right: calc(50vw - 50%);
+    padding-left: calc(50vw - 50%);
+  }
+}
+
+.vault {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 9.75rem;
+  padding: 1.25rem 1.375rem 1.125rem;
+  border-radius: 2rem;
+  background: #141213;
+  color: var(--who-ink);
+}
+
+/* The door's rings, centred on Reni (15px under the card's top, 65px in from its right edge). */
+.vault-rings {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.vault-rings > svg {
+  position: absolute;
+  top: -285px;
+  right: -235px;
+  width: 600px;
+  height: 600px;
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.07);
+  stroke-width: 1.2;
+}
+
+.vault-reni {
+  position: absolute;
+  top: -2.0625rem;
+  right: 1.0625rem;
+  width: 6rem;
+  height: 6rem;
+  pointer-events: none;
+  user-select: none;
+}
+
+.vault-label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  color: var(--who-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.vault-eye {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: -0.375rem 0 -0.375rem -0.5rem;
+  padding: 0.375rem 0.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* The amount sits on one line with Reni beside it: it steps down as the figures grow. */
+.vault-amount {
+  --amt: 3.5rem;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  min-height: var(--amt);
+  margin: 0.5rem 0 0;
+  font-size: var(--amt);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.055em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.vault-amount[data-size="xl"] {
+  --amt: 3.75rem;
+}
+
+.vault-amount[data-size="m"] {
+  --amt: 2.875rem;
+}
+
+.vault-amount[data-size="s"] {
+  --amt: 2.375rem;
+}
+
+.vault-amount[data-size="xs"] {
+  --amt: 2rem;
+}
+
+.vault-amount .odo-digit,
+.vault-amount .odo-sep {
+  height: 1em;
+}
+
+.vault-cents {
+  margin: 0 0 0.09em 0.04em;
+  color: var(--who-muted);
+  font-size: 0.46em;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.vault-hidden {
+  padding-bottom: 0.25rem;
+  font-size: 2.25rem;
+  letter-spacing: 0.12em;
+}
+
+.vault-wait {
+  width: 9rem;
+  height: 2.75rem;
+  border-radius: 0.9rem;
+  background: rgba(255, 255, 255, 0.08);
+  animation: hf-breathe 1.6s ease-in-out infinite alternate;
+}
+
+.vault-note {
+  max-width: 13rem;
+  color: var(--who-muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0;
+  white-space: normal;
+}
+
+.vault-foot {
+  position: relative;
+  display: flex;
+  margin-top: auto;
+  padding-top: 1rem;
+}
+
+.vault-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+  height: 2.125rem;
+  padding: 0 0.875rem 0 0.6875rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--rasp);
+  color: var(--rasp-ink);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.vault-pill strong {
+  font-weight: 600;
+}
+
+.vault-pill-quiet {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--who-ink);
+}
+
+button.vault-pill {
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+button.vault-pill:active {
+  transform: scale(0.96);
+}
+
+button.vault-pill:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.vault-landed {
+  padding-left: 0.375rem;
+  animation: hf-land 0.52s var(--ease-out) 0.9s both;
+}
+
+/* Pay, Send, Request, Add money: Pay is the one light tile. */
+.vault-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.vault-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 4.75rem;
+  padding: 0 0.25rem;
+  border-radius: 1.5rem;
+  background: #141213;
+  color: var(--who-ink);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.vault-tile:hover {
+  background: #1d1a1b;
+  color: var(--who-ink);
+}
+
+.vault-tile:active {
+  transform: scale(0.96);
+}
+
+.vault-tile-pay,
+.vault-tile-pay:hover {
+  background: #eeecea;
+  color: #141213;
+  font-weight: 600;
+}
+
+/* ── Who can spend as a stack of cards (who.tsx) ───────────────────────────────────────────── */
+
+.ks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0.875rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A card behind the front one: only its top edge shows, the rest tucked under the next card. */
+.ks-strip {
+  position: relative;
+  height: 4.25rem;
+  margin-bottom: -1.5rem;
+  border-radius: 1.5rem 1.5rem 0 0;
+  background: color-mix(in srgb, var(--rasp) var(--tint, 16%), #000);
+  color: var(--who-ink);
+}
+
+.ks-strip-off {
+  background: #141213;
+  color: #cdc7c9;
+}
+
+.ks-strip-pick {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  height: 2.75rem;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 1.5rem 1.5rem 0 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ks-strip-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ks-strip-left {
+  color: rgba(255, 255, 255, 0.74);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.ks-strip-left strong {
+  color: var(--who-ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.ks-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  height: 1.625rem;
+  padding: 0 0.625rem;
+  border: 1px dashed rgba(255, 255, 255, 0.3);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ks-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--who-ink);
+}
+
+.ks-strip-off .ks-icon {
+  background: #1a1819;
+  color: var(--who-muted);
+}
+
+.ks-front-slot {
+  position: relative;
+}
+
+.ks-front {
+  position: relative;
+  padding: 1rem 1.125rem;
+  border-radius: 1.625rem;
+  background: var(--rasp);
+  color: var(--rasp-ink);
+  animation: ks-front 0.42s var(--ease-out) both;
+}
+
+@keyframes ks-front {
+  from {
+    opacity: 0.4;
+    transform: translateY(0.75rem);
+  }
+}
+
+.ks-front-off {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #141213;
+  color: var(--who-ink);
+}
+
+.ks-front-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.ks-front .ks-icon {
+  background: var(--rasp-ink);
+  color: var(--rasp);
+}
+
+.ks-front-off .ks-icon {
+  background: #1a1819;
+  color: var(--who-muted);
+}
+
+.ks-front-who {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.ks-front-open,
+.ks-front-open:hover {
+  overflow: hidden;
+  color: inherit;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The whole card opens the key; the freeze button sits above this. */
+.ks-front-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.ks-front-who > span,
+.ks-front-amount span,
+.ks-front-foot {
+  opacity: 0.78;
+}
+
+.ks-front-who > span {
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.ks-freeze {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(26, 7, 16, 0.12);
+  color: var(--rasp-ink);
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.ks-freeze:active {
+  transform: scale(0.94);
+}
+
+.ks-freeze:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ks-front-off .ks-freeze {
+  background: color-mix(in srgb, var(--rasp) 18%, #000);
+  color: var(--rasp);
+}
+
+.ks-front-amount {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0.875rem 0 0;
+}
+
+.ks-front-amount strong {
+  font-size: 2.75rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ks-front-amount span {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.ks-front-amount-off strong {
+  font-size: 1.75rem;
+  letter-spacing: -0.03em;
+}
+
+.ks-bar {
+  height: 0.5rem;
+  margin-top: 0.75rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(26, 7, 16, 0.18);
+}
+
+.ks-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--rasp-ink);
+  transition: width 0.6s var(--ease-out);
+}
+
+.ks-front-foot {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0.75rem 0 0;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.ks-front-foot > span:first-of-type {
+  flex: 1;
+}
+
+/* No keys yet: the stack's shape, with the ways to start. */
+.ks-invite .ks-strip-pick {
+  text-decoration: none;
+}
+
+.ks-invite .ks-strip-pick:hover {
+  color: inherit;
+}
+
+.ks-invite .ks-strip-left {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.ks-plus {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--rasp);
+  color: var(--rasp-ink);
+}
+
+.ks-agent-name {
+  flex: 1;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.ks-agent-amount {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 1.125rem 0 0;
+}
+
+.ks-agent-amount strong {
+  display: inline-flex;
+  align-items: flex-end;
+  font-size: 3.5rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ks-agent-amount > span {
+  font-size: 1.0625rem;
+  font-weight: 500;
+  opacity: 0.6;
+}
+
+.ks-agent-limits {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.375rem;
+  margin-top: 1rem;
+}
+
+.ks-agent-limit {
+  height: 2.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(26, 7, 16, 0.1);
+  color: var(--rasp-ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.ks-agent-limit:hover {
+  background: rgba(26, 7, 16, 0.16);
+}
+
+.ks-agent-limit[aria-pressed="true"] {
+  background: var(--rasp-ink);
+  color: var(--rasp);
+}
+
+.ks-agent-limit:active,
+.ks-agent-go:active {
+  transform: scale(0.97);
+}
+
+.ks-agent-go,
+.ks-agent-go:hover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 3.375rem;
+  margin-top: 0.625rem;
+  border-radius: 999px;
+  background: var(--rasp-ink);
+  color: var(--rasp);
+  font-size: 1rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.ks-problem {
+  margin: 0.625rem 0 0;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ks-front {
+    animation: none;
+  }
+
+  .ks-bar > span {
+    transition: none;
+  }
+}
+
+@media (min-width: 1024px) {
+  /* The card over the left column, the tiles over the right: the sheet's own columns. */
+  .vault-top {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 2.75rem;
+    padding-top: 2.75rem;
+  }
+
+  .vault {
+    min-height: 13rem;
+    padding: 1.75rem 2rem 1.5rem;
+  }
+
+  .vault-amount {
+    --amt: 4.5rem;
+  }
+
+  .vault-amount[data-size="xl"] {
+    --amt: 5rem;
+  }
+
+  .vault-amount[data-size="m"] {
+    --amt: 3.75rem;
+  }
+
+  .vault-amount[data-size="s"] {
+    --amt: 3.125rem;
+  }
+
+  .vault-amount[data-size="xs"] {
+    --amt: 2.75rem;
+  }
+
+  /* Reni a size up; the rings follow his centre (16px under the top, 88px in from the right). */
+  .vault-reni {
+    top: -2.75rem;
+    right: 1.75rem;
+    width: 7.5rem;
+    height: 7.5rem;
+  }
+
+  .vault-rings > svg {
+    top: -284px;
+    right: -212px;
+  }
+
+  .vault-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vault-tile {
+    height: auto;
+    min-height: 5.75rem;
+    font-size: 0.9375rem;
+  }
+}
+
+/* ── Who can spend ─────────────────────────────────────────────────────────────────────────── */
+
+.who-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.who-title {
+  margin: 0;
+  color: var(--who-ink);
+  font-size: 1.375rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.who-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  height: 2.75rem;
+  padding: 0 0.3125rem 0 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  color: var(--who-ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.who-add:active {
+  transform: scale(0.96);
+}
+
+.who-add-cap {
+  display: grid;
+  place-items: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  border-radius: 50%;
+  background: var(--rasp);
+  color: var(--rasp-ink);
+}
+
+.who .w-keyscard {
+  margin-top: 0.75rem;
+}
+
+.who-switch {
+  position: relative;
+  display: flex;
+  width: 2.75rem;
+  height: 1.625rem;
+  padding: 3px;
+  border: 0;
+  border-radius: 999px;
+  background: #2a2729;
+  cursor: pointer;
+  transition: background-color var(--dur-base) var(--ease-out);
+}
+
+/* The switch is drawn small; its touch area is the row's height. */
+.who-switch::after {
+  content: "";
+  position: absolute;
+  inset: -0.6rem -0.25rem;
+}
+
+.who-switch > span {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  background: var(--who-muted, #9c9497);
+  transition:
+    transform var(--dur-base) var(--ease-out),
+    background-color var(--dur-base) var(--ease-out);
+}
+
+.who-switch[aria-checked="true"] {
+  background: var(--rasp, #ff6f8c);
+}
+
+.who-switch[aria-checked="true"] > span {
+  background: #fff;
+  transform: translateX(1.125rem);
+}
+
+.who-switch:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.who-locked {
+  margin-top: 0.375rem;
+}
+
+.who-ghost {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+}
+
+.who-ghost > i {
+  width: 54px;
+  height: 54px;
+  box-sizing: border-box;
+  border: 3px solid #1d1b1c;
+  border-radius: 50%;
+}
+
+.who-ghost > b {
+  height: 0.75rem;
+  border-radius: 999px;
+  background: #1a1819;
+}
+
+.who-show {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 3rem;
+  margin-top: 0.75rem;
+  padding: 0 1.25rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--rasp);
+  color: var(--rasp-ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.who-show:active {
+  transform: scale(0.97);
+}
+
+.who-show:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.who-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+  padding: 0.5rem 0;
+  color: #cdc7c9;
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+/* ── On a desk: the slab as one wide card, money left and tiles right ──────────────────────── */
+
+@media (min-width: 1024px) {
+  /* Pure black behind the slab: no raspberry wash down the page. */
+  .w-app:has(.home-slab) {
+    background: #000;
+  }
+
+  /* The rail carries the wordmark on a desk. */
+  .slab-word {
+    visibility: hidden;
+  }
+
+  .slab {
+    margin: 0;
+    padding: 1.5rem 2rem 2rem;
+    border-radius: 2.25rem;
+  }
+
+  .slab-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 2.5rem;
+  }
+
+  .slab .slab-amount {
+    --amt: 6rem;
+  }
+
+  .slab .slab-amount[data-size="l"] {
+    --amt: 5.25rem;
+  }
+
+  .slab .slab-amount[data-size="m"] {
+    --amt: 4.5rem;
+  }
+
+  .slab .slab-amount[data-size="s"] {
+    --amt: 3.75rem;
+  }
+
+  .slab-reni {
+    top: 0;
+    right: 0;
+    width: 8.5rem;
+    height: 8.5rem;
+  }
+
+  .slab-gate {
+    font-size: 0.9375rem;
+  }
+
+  .slab-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.625rem;
+    margin-top: 0;
+  }
+
+  .slab-tile {
+    height: 5.75rem;
+    font-size: 0.9375rem;
+  }
+
+  .home-slab .hf-sheet {
+    margin-top: 1.75rem;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .who-title {
+    font-size: 1.5rem;
+  }
+}
+
+/* ── Who's the key for? (components/wallet/new-key.tsx) ────────────────────────────────────── */
+
+.nk {
+  display: grid;
+  justify-items: center;
+  padding: 0.25rem 0 0.5rem;
+  text-align: center;
+}
+
+.nk-reni {
+  width: 5.25rem;
+  height: 5.25rem;
+}
+
+.nk-title {
+  margin: 0.5rem 0 0;
+  color: #eeecea;
+  font-size: 1.625rem;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+.nk-sub {
+  margin: 0.375rem 0 0;
+  color: #9c9497;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.nk-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+  width: 100%;
+  margin-top: 1.375rem;
+}
+
+.nk-tile {
+  position: relative;
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 0.125rem;
+  min-height: 8.25rem;
+  padding: 1rem;
+  border: 2px solid transparent;
+  border-radius: 1.375rem;
+  background: #151314;
+  color: #eeecea;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out);
+}
+
+.nk-tile:active {
+  transform: scale(0.97);
+}
+
+.nk-tile strong {
+  margin-top: auto;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.nk-tile > span:not(.nk-icon) {
+  color: #9c9497;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.nk-on {
+  border-color: #ff6f8c;
+}
+
+.nk-soon {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.nk-soon:active {
+  transform: none;
+}
+
+.nk-icon {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-bottom: 1rem;
+  border-radius: 50%;
+  background: #242123;
+}
+
+.nk-on .nk-icon {
+  background: #ff6f8c;
+  color: #1a0710;
+}
+
+.nk-check {
+  position: absolute;
+  top: 0.875rem;
+  right: 0.875rem;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: #ff6f8c;
+  color: #1a0710;
+}
+
+.nk-go {
+  width: 100%;
+  margin-top: 1.25rem;
+}
+
+/* ── One spender, in words (KeyScreen in components/wallet/keys.tsx) ───────────────────────── */
+
+.sp {
+  --rasp: #ff6f8c;
+  --rasp-ink: #1a0710;
+}
+
+.sp-set {
+  margin-top: 1.5rem;
+  padding: 1.125rem 1.125rem 1rem;
+  border-radius: 1.375rem;
+  background: #121011;
+}
+
+.sp-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.sp-day {
+  display: grid;
+  justify-items: center;
+  gap: 0.375rem;
+}
+
+.sp-bar {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 4.5rem;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: #1c191b;
+}
+
+.sp-bar i {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 0.5rem;
+  background: #4a4246;
+}
+
+.sp-today .sp-bar i {
+  background: var(--rasp);
+}
+
+.sp-ahead .sp-bar {
+  background: none;
+  box-shadow: inset 0 0 0 1px #262224;
+}
+
+.sp-day small {
+  color: #9c9497;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.sp-today small {
+  color: var(--rasp);
+}
+
+.sp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.sp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.375rem;
+  padding: 0 0.875rem 0 0.5rem;
+  border-radius: 999px;
+  background: #1a1819;
+  color: #eeecea;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.sp-chip .w-face {
+  border-radius: 50%;
+}
+
+.sp-set {
+  padding: 0.25rem 1.125rem;
+}
+
+.sp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+
+.sp-row-name {
+  color: #eeecea;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.sp-row-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: #9c9497;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp .w-connect {
+  margin-top: 1.75rem;
+}
+
+.sp-payicon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  background: #1a1819;
+  color: #eeecea;
+}
+
+.kd {
+  padding-bottom: 4rem;
+}
+
+.kd-hero {
+  margin-top: 0.75rem;
+  padding: 1.25rem 1.25rem 1rem;
+  border-radius: 1.875rem;
+  background: var(--rasp);
+  color: var(--rasp-ink);
+  animation: ks-front 0.42s var(--ease-out) both;
+}
+
+.kd-hero-off {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #161616;
+  color: #eeecea;
+}
+
+.kd-hero-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.kd-hero-head .w-face {
+  flex: none;
+  border-radius: 50%;
+}
+
+.kd-face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  background: var(--rasp-ink);
+  color: var(--rasp);
+}
+
+.kd-hero-off .kd-face {
+  background: #1a1819;
+  color: #9c9497;
+}
+
+.kd-who {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.kd-who strong,
+.kd-who span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kd-who strong {
+  font-size: 1.1875rem;
+  font-weight: 600;
+}
+
+.kd-who span {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  opacity: 0.72;
+}
+
+.kd-hero-off .kd-who span {
+  color: #9c9497;
+  opacity: 1;
+}
+
+.kd-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.3rem;
+  height: 1.75rem;
+  padding: 0 0.7rem;
+  border: 1px dashed rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+  color: #9c9497;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.kd-state-frozen {
+  color: var(--rasp);
+}
+
+.kd-amount {
+  display: flex;
+  align-items: baseline;
+  margin: 1.625rem 0 0;
+  line-height: 1;
+}
+
+.kd-whole {
+  display: inline-flex;
+  align-items: flex-end;
+  font-size: 4rem;
+  font-weight: 600;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+}
+
+.kd-cents {
+  margin-left: 0.125rem;
+  font-size: 1.75rem;
+  font-weight: 600;
+  opacity: 0.72;
+  font-variant-numeric: tabular-nums;
+}
+
+.kd-left {
+  margin: 0.375rem 0 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  opacity: 0.72;
+}
+
+.kd-bar {
+  display: block;
+  height: 0.625rem;
+  margin-top: 0.875rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(26, 7, 16, 0.18);
+}
+
+.kd-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--rasp-ink);
+  transition: width var(--dur-base) var(--ease-out);
+}
+
+.kd-off {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 1.375rem;
+}
+
+.kd-off p {
+  margin: 0;
+  color: #9c9497;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.kd-off strong {
+  color: #eeecea;
+  font-size: 2.5rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.kd-off span {
+  color: #9c9497;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.kd-foot {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 1rem 0 0;
+  font-size: 0.75rem;
+  font-weight: 500;
+  opacity: 0.72;
+}
+
+.kd-foot > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kd-hero-off .kd-foot {
+  color: #9c9497;
+  opacity: 1;
+}
+
+.kd-actions {
+  display: flex;
+  justify-content: space-around;
+  margin-top: 1.375rem;
+}
+
+.kd-action {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  min-width: 4rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #9c9497;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.kd-action:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.kd-action-busy:disabled {
+  opacity: 1;
+}
+
+.kd-disc {
+  display: grid;
+  place-items: center;
+  width: 3.75rem;
+  height: 3.75rem;
+  border-radius: 50%;
+  background: #161616;
+  color: #eeecea;
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.kd-action:not(:disabled):hover .kd-disc {
+  background: #201d1f;
+}
+
+.kd-action:not(:disabled):active .kd-disc {
+  transform: scale(0.94);
+}
+
+.kd-action-lit .kd-disc,
+.kd-action-lit:not(:disabled):hover .kd-disc {
+  background: var(--rasp);
+  color: var(--rasp-ink);
+}
+
+.kd-action-busy .kd-disc {
+  opacity: 0.5;
+}
+
+.kd-hint {
+  margin: 0.875rem 0 0;
+  color: #9c9497;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: center;
+}
+
+.kd-section {
+  margin-top: 1.875rem;
+}
+
+.kd-h {
+  margin: 0 0 0.75rem;
+  color: #eeecea;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.kd-section .sp-chips {
+  margin-top: 0;
+}
+
+.kd-card,
+.kd .sp-set {
+  margin-top: 0;
+  padding: 1.125rem;
+  border-radius: 1.5rem;
+  background: #161616;
+}
+
+.kd .sp-set {
+  padding: 0.25rem 1.125rem;
+}
+
+.kd .sp-row:last-child {
+  border-bottom: 0;
+}
+
+.kd-week-total {
+  margin: 0;
+  color: #9c9497;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.kd-week-total strong {
+  margin-right: 0.375rem;
+  color: #eeecea;
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.kd-call {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1.375rem;
+}
+
+.kd-call strong {
+  color: #eeecea;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.kd-call span {
+  color: #9c9497;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.kd-section .w-connect {
+  gap: 0.75rem;
+  margin-top: 0;
+}
+
+.kd-quiet,
+.kd-keep {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 2.875rem;
+  border: 0;
+  border-radius: 999px;
+  background: #232022;
+  color: #eeecea;
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.kd-quiet:active,
+.kd-keep:active {
+  transform: scale(0.97);
+}
+
+.kd-tray {
+  padding: 0 1.375rem calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 0;
+  background: #161616;
+}
+
+@media (min-width: 40rem) {
+  .kd-tray {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+}
+
+.kd-tray-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.kd-tray-head strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: #eeecea;
+  font-size: 1.125rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kd-close,
+.kd-step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: #232022;
+  color: #eeecea;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.kd-close {
+  width: 2.125rem;
+  height: 2.125rem;
+}
+
+.kd-step {
+  width: 3.25rem;
+  height: 3.25rem;
+}
+
+.kd-step:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
+.kd-close:active,
+.kd-step:not(:disabled):active {
+  transform: scale(0.94);
+}
+
+.kd-dial {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-top: 1.625rem;
+}
+
+.kd-dial-mid {
+  display: grid;
+  flex: 1;
+  justify-items: center;
+}
+
+.kd-dial-number {
+  display: inline-flex;
+  align-items: flex-end;
+  margin: 0;
+  color: #eeecea;
+  font-size: 3.75rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+}
+
+.kd-dial-mid > span {
+  margin-top: 0.375rem;
+  color: #9c9497;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.kd-quick {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.375rem;
+  min-width: 0;
+  margin: 1.5rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.kd-quick button {
+  height: 2.625rem;
+  border: 0;
+  border-radius: 999px;
+  background: #232022;
+  color: #eeecea;
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.kd-quick button[aria-pressed="true"] {
+  background: var(--rasp);
+  color: var(--rasp-ink);
+}
+
+.kd-quick button:active {
+  transform: scale(0.97);
+}
+
+.kd-problem {
+  margin: 0.875rem 0 0;
+  color: #ff7a59;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.kd-go {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  height: 3.5rem;
+  margin-top: 1.125rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--rasp);
+  color: var(--rasp-ink);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+.kd-go:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.kd-go:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+.kd-remove {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  padding-top: 1rem;
+  text-align: center;
+}
+
+.kd-remove strong {
+  margin-top: 0.25rem;
+  color: #eeecea;
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.kd-remove > span {
+  max-width: 18rem;
+  color: #9c9497;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.kd-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.625rem;
+  width: 100%;
+  margin-top: 0.875rem;
+}
+
+.kd-two .kd-go,
+.kd-two .kd-keep {
+  height: 3.5rem;
+  margin-top: 0;
+  font-size: 1rem;
+}
+
+/* ── The shop's day (components/shop-day.tsx, overview-live.tsx) ───────────────────────────── */
+
+.sd {
+  --rasp: #ff6f8c;
+  --rasp-ink: #1a0710;
+  padding-bottom: 6rem;
+}
+
+.sd-head {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.sd-head h1 {
+  margin: 0;
+  color: var(--ink);
+  font-size: clamp(1.75rem, 3vw, 2.125rem);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+
+.sd-head p {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.sd-card {
+  grid-area: total;
+  margin-top: 1.25rem;
+  padding: 1.25rem 1.25rem 1rem;
+  border-radius: 1.75rem;
+  background: #121011;
+}
+
+.sd-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.sd-amount {
+  display: flex;
+  align-items: flex-start;
+  margin: 0;
+  color: #eeecea;
+  font-size: clamp(2.75rem, 7vw, 3.75rem);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+
+.sd-cents {
+  margin-top: 0.4em;
+  color: #6f6669;
+  font-size: 0.5em;
+  letter-spacing: -0.02em;
+}
+
+.sd-seg {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  margin: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: 999px;
+  background: #1f1c1e;
+}
+
+.sd-seg button {
+  height: 2.125rem;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: #9c9497;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out);
+}
+
+.sd-seg button[aria-pressed="true"] {
+  background: #eeecea;
+  color: #0a0909;
+}
+
+.sd-sub {
+  margin: 0.5rem 0 0;
+  color: #9c9497;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.sd-bars {
+  display: grid;
+  gap: 4px;
+  margin: 1.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-bars[data-range="week"] {
+  gap: 0.5rem;
+}
+
+.sd-bar {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.sd-col {
+  position: relative;
+  display: block;
+  height: 6.5rem;
+  border-radius: 0.375rem;
+  background: #1a1719;
+}
+
+.sd-col i {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 0.375rem;
+  background: #4a4246;
+  animation: sd-grow 0.5s var(--ease-out) both;
+  transform-origin: bottom;
+}
+
+@keyframes sd-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+.sd-bar[data-best="true"] .sd-col i {
+  background: var(--rasp);
+}
+
+.sd-bar[data-state="now"] .sd-col {
+  box-shadow: inset 0 0 0 1.5px #6f6669;
+}
+
+.sd-bar[data-state="future"] .sd-col {
+  background: none;
+  box-shadow: inset 0 0 0 1px #221f21;
+}
+
+.sd-bar small {
+  overflow: visible;
+  color: #9c9497;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.sd-bar[data-best="true"] small {
+  color: var(--rasp);
+}
+
+.sd-tiles {
+  grid-area: chart;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+  margin-top: 1rem;
+}
+
+.sd-tile {
+  display: grid;
+  align-content: start;
+  gap: 0.125rem;
+  min-height: 8rem;
+  padding: 1rem;
+  border-radius: 1.375rem;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--line);
+  color: var(--ink);
+  text-decoration: none;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.sd-tile:active {
+  transform: scale(0.97);
+}
+
+.sd-tile-icon {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-bottom: auto;
+  border-radius: 50%;
+  background: var(--coral-tint);
+  color: var(--coral-deep);
+}
+
+:root[data-theme="dark"] .sd-tile-icon {
+  color: var(--coral);
+}
+
+.sd-tile strong {
+  margin-top: 1rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.sd-tile > span:last-child {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+@media (max-width: 1180px) {
+  .ov.sd {
+    grid-template-areas:
+      "head"
+      "total"
+      "setup"
+      "chart"
+      "src"
+      "tape";
+  }
+}
+
+/* ── The shop in the dark: the few surfaces app.css paints white ───────────────────────────── */
+
+:root[data-theme="dark"] .shop-back:hover,
+:root[data-theme="dark"] .ov-total,
+:root[data-theme="dark"] .dc,
+:root[data-theme="dark"] .naira-form input {
+  background: var(--surface);
+}
+
+:root[data-theme="dark"] .setup-steps li {
+  background: var(--surface);
+}
+
+:root[data-theme="dark"] .tape-line a,
+:root[data-theme="dark"] .tape-cut {
+  border-top-color: #2a2729;
+}
+
+/* ── Welcome: "Decide who can spend your money" on the raspberry slab (welcome.tsx) ────────── */
+
+.w-app:has(.wl2) > .w-top {
+  display: none;
+}
+
+.w-app:has(.wl2) {
+  overflow-x: clip;
+}
+
+.w-main:has(> .wl2) {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.wl2 {
+  --rasp: #ff6f8c;
+  --rasp-ink: #1a0710;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1.25rem);
+}
+
+.wl2-slab {
+  padding-bottom: 1.5rem;
+  overflow: hidden;
+}
+
+.wl2-body {
+  position: relative;
+  z-index: 1;
+}
+
+.wl2-title {
+  max-width: 11ch;
+  margin: 3.5rem 0 0;
+  color: var(--rasp-ink);
+  font-size: clamp(2.75rem, 12.5vw, 3.375rem);
+  font-weight: 600;
+  line-height: 0.98;
+  letter-spacing: -0.05em;
+  animation: rise 0.6s var(--spring) both;
+}
+
+.wl2-reni {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 0.5rem);
+  right: 0.75rem;
+  width: 6.75rem;
+  height: 6.75rem;
+  pointer-events: none;
+  animation: rise 0.7s var(--spring) 0.1s both;
+}
+
+.wl2-demo {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wl2-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  height: 4rem;
+  padding: 0 0.875rem 0 0.5rem;
+  border-radius: 1.25rem;
+  background: rgba(26, 7, 16, 0.1);
+  animation: rise 0.6s var(--spring) both;
+}
+
+.wl2-row:nth-child(2) {
+  animation-delay: 0.08s;
+}
+
+.wl2-row:nth-child(3) {
+  animation-delay: 0.16s;
+}
+
+.wl2-ring {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+}
+
+.wl2-ring > svg {
+  position: absolute;
+  inset: 0;
+}
+
+.wl2-ring-track,
+.wl2-ring-fill {
+  fill: none;
+  stroke-width: 3;
+}
+
+.wl2-ring-track {
+  stroke: rgba(26, 7, 16, 0.16);
+}
+
+.wl2-ring-fill {
+  stroke: var(--rasp-ink);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.9s var(--ease-out);
+}
+
+.wl2-ring .w-face {
+  display: block;
+  border-radius: 50%;
+}
+
+.wl2-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--rasp-ink);
+  color: var(--rasp);
+}
+
+.wl2-who,
+.wl2-left {
+  display: grid;
+  min-width: 0;
+  color: var(--rasp-ink);
+}
+
+.wl2-who {
+  flex: 1;
+}
+
+.wl2-who strong,
+.wl2-left strong {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.wl2-who strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wl2-who span,
+.wl2-left span {
+  color: rgba(26, 7, 16, 0.62);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.wl2-left {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.wl2-switch {
+  display: flex;
+  flex: none;
+  width: 2.5rem;
+  height: 1.5rem;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(26, 7, 16, 0.2);
+  transition: background-color var(--dur-base) var(--ease-out);
+}
+
+.wl2-switch > span {
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 50%;
+  background: rgba(26, 7, 16, 0.55);
+  transition:
+    transform var(--dur-base) var(--ease-out),
+    background-color var(--dur-base) var(--ease-out);
+}
+
+.wl2-switch-on {
+  background: var(--rasp-ink);
+}
+
+.wl2-switch-on > span {
+  background: var(--rasp);
+  transform: translateX(1rem);
+}
+
+.wl2-ways {
+  display: grid;
+  gap: 0.875rem;
+  margin-top: auto;
+  padding-top: 1.5rem;
+}
+
+.wl2-lead {
+  margin: 0;
+  color: #cdc7c9;
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.wl2-lead .tempo-wordmark {
+  display: inline-block;
+  margin: 0 0.1rem;
+  color: #eeecea;
+  vertical-align: -0.05em;
+}
+
+.wl2 .wl-pills {
+  display: grid;
+  gap: 0.625rem;
+}
+
+@media (min-width: 1024px) {
+  .w-main:has(> .wl2) {
+    max-width: 72rem;
+  }
+
+  .wl2 {
+    justify-content: center;
+    padding: 2rem 0;
+  }
+
+  .wl2-slab {
+    padding: 1.75rem 2.25rem 2.5rem;
+  }
+
+  .wl2-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 3rem;
+  }
+
+  .wl2-title {
+    margin-top: 4rem;
+    font-size: clamp(4rem, 6.4vw, 5.75rem);
+  }
+
+  .wl2-reni {
+    top: 1rem;
+    right: 1.5rem;
+    width: 11rem;
+    height: 11rem;
+  }
+
+  .wl2-demo {
+    margin-top: 10rem;
+  }
+
+  .wl2-ways {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 3rem;
+    margin-top: 1.75rem;
+    padding-top: 0;
+  }
+
+  .wl2-lead {
+    max-width: 30rem;
+  }
+
+  .wl2 .wl-pills {
+    grid-template-columns: repeat(2, 16rem);
+  }
+
+  .wl2 .wl-more {
+    grid-column: 1 / -1;
+  }
+}
+
+/* The name step, on the same slab */
+
+.wl2-name .wl2-slab {
+  padding-bottom: 2rem;
+}
+
+.wl2-title-name {
+  max-width: 12ch;
+  margin-top: 2rem;
+  font-size: clamp(2.375rem, 10.5vw, 3rem);
+}
+
+.wl2-namefield {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  margin-top: 1.75rem;
+  padding: 0.5rem 1rem 0.5rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(26, 7, 16, 0.1);
+  cursor: text;
+}
+
+.wl2-namefield .w-face {
+  flex: none;
+  border-radius: 50%;
+}
+
+.wl2-name .wl2-namefield input[id] {
+  flex: 1;
+  min-width: 0;
+  height: 3.25rem;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--rasp-ink);
+  font: inherit;
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.wl2-name .wl2-namefield input[id]::placeholder {
+  color: rgba(26, 7, 16, 0.42);
+}
+
+.wl2-namefield:focus-within {
+  box-shadow: inset 0 0 0 2px var(--rasp-ink);
+}
+
+.wl2-seen {
+  margin: 1rem 0 0;
+  color: rgba(26, 7, 16, 0.72);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.wl2-seen strong {
+  color: var(--rasp-ink);
+  font-weight: 600;
+}
+
+.wl2-currency {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 3.5rem;
+  padding: 0 0.5rem 0 1.25rem;
+  border-radius: 1.25rem;
+  background: #121011;
+  color: #eeecea;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.wl2-currency > span {
+  white-space: nowrap;
+}
+
+.wl2-currency select {
+  min-width: 0;
+  max-width: 11rem;
+  height: 2.75rem;
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: #1f1c1e;
+  color: #eeecea;
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.wl2-fine {
+  margin: 0;
+  color: #9c9497;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: center;
+}
+
+@media (min-width: 1024px) {
+  .w-main:has(> .wl2-name) {
+    max-width: 34rem;
+  }
+
+  .wl2-name .wl2-ways {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

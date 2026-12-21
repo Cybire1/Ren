@@ -3,23 +3,32 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Art, Icon, type IconName } from '@/components/brand'
+import { Art, Icon } from '@/components/brand'
 import { chainName } from '@/lib/chain'
 import { applyKey, formatUsd, groupTyped, type Key, toBase } from '@/lib/wallet/money'
 import { sessionCovers } from '@/lib/wallet/session'
 import { ScreenHead } from './activity'
 import type { PrivateEntry } from './private-state'
 import { useWallet } from './provider'
+import {
+  FactList,
+  FieldActions,
+  FieldChips,
+  FieldFigure,
+  FieldLabel,
+  FieldPage,
+  ScreenField,
+  Sheet,
+  SheetHead,
+} from './screen-field'
 import { Fact, Fit, SlideToSend, wait } from './sheet'
 import { Avatar, Keypad, when } from './ui'
 
 /**
  * Private dollars (components/wallet/private-state.ts): a balance on a Tempo Zone that Tempo's
- * public explorer can't see. Money at rest is green across Ren and paying is watermelon; private
- * is ink, the colour of the outline everything else is drawn in, with Reni holding the key.
+ * public explorer can't see. Its screen is the night field, Home's raspberry taken almost to black,
+ * with Reni holding the key.
  */
-
-const split = (usd: string) => [usd.slice(1, usd.lastIndexOf('.')), usd.slice(usd.lastIndexOf('.'))]
 
 /** Your private balance on Home: a dark card, so it reads as the place out of sight. */
 export function PrivateCard() {
@@ -57,7 +66,11 @@ export function PrivateCard() {
   )
 }
 
-/** The private balance's own screen: the balance, the three ways to move it, and its history. */
+/**
+ * The private balance's own screen, as on the iPhone (apps/mobile src/app/private/index.tsx): the
+ * night field with the balance behind glass until your passkey opens it, the three ways to move
+ * it, then its history and what stays private on the sheet.
+ */
 export function PrivateScreen() {
   const { privacy, profile, network } = useWallet()
   const [problem, setProblem] = useState<string | null>(null)
@@ -65,7 +78,6 @@ export function PrivateScreen() {
   if (!privacy.zone) return <NoZone />
   const { status, balance, entries, zone } = privacy
   const ready = status === 'ready' && balance !== null
-  const [whole, cents] = ready ? split(formatUsd(balance)) : ['', '']
 
   const open = async () => {
     setProblem(null)
@@ -78,34 +90,20 @@ export function PrivateScreen() {
   }
 
   return (
-    <div className="w-screen w-private-screen">
-      <ScreenHead title="Private" />
-
-      <section
-        className="w-private"
-        aria-label={ready ? `Private balance ${formatUsd(balance)}` : 'Private balance, hidden'}
-      >
-        <div className="w-private-top">
-          <span className="w-private-label">
-            <Icon name="lock" size={16} /> Private balance
-          </span>
-          {network === 'testnet' ? <span className="w-chip w-chip-ink">Test dollars</span> : null}
-        </div>
+    <FieldPage tone="night">
+      <ScreenField title="Private" tone="night">
+        <FieldLabel icon="lock">Private balance</FieldLabel>
         {ready ? (
-          <p className="w-private-amount">
-            <span className="w-balance-sign">$</span>
-            <span className="w-balance-whole">{whole}</span>
-            <span className="w-balance-cents">{cents}</span>
-          </p>
+          <FieldFigure value={balance} label="Private balance" />
         ) : (
-          <div className="w-private-locked">
-            <p className="w-private-dots" aria-hidden="true">
+          <div className="sf-vault">
+            <p className="sf-vault-dots" aria-hidden="true">
               ••••••
             </p>
             <button
               type="button"
               className="pill"
-              data-tone="light"
+              data-tone="coral"
               onClick={() => void open()}
               disabled={status === 'opening'}
             >
@@ -116,136 +114,108 @@ export function PrivateScreen() {
                 <Icon name="face" size={18} />
               </span>
             </button>
+            <Art name="reni-key" size={76} className="sf-vault-reni" />
           </div>
         )}
-        <p className="w-private-where">
-          In {zone.operator}’s private zone
-          {zone.operator === chainName ? '' : ` on ${chainName}`}
-        </p>
-        <Art name="reni-key" size={104} className="w-private-reni" />
-      </section>
-      {problem ? (
-        <p className="w-sheet-problem" role="alert">
-          <Icon name="info" size={18} />
-          {problem}
-        </p>
-      ) : null}
-      {status === 'unreachable' ? (
-        <p className="w-sheet-problem" role="alert">
-          <Icon name="info" size={18} />
-          The private zone isn’t answering right now. Your dollars are safe there; try again soon.
-        </p>
-      ) : null}
-
-      <div className="w-private-actions">
-        <PrivateAction
-          href="/wallet/private/in"
-          icon="down"
-          label="Move in"
-          sub="From your balance"
+        <FieldChips>
+          {network === 'testnet' ? <span className="hf-chip">Test dollars</span> : null}
+          <span className="hf-chip">
+            In {zone.operator}’s private zone
+            {zone.operator === chainName ? '' : ` on ${chainName}`}
+          </span>
+        </FieldChips>
+        <FieldActions
+          label="Move private dollars"
+          actions={[
+            {
+              label: 'Move in',
+              icon: 'receive',
+              hint: 'Move in from your balance',
+              href: '/wallet/private/in',
+            },
+            {
+              label: 'Send privately',
+              icon: 'send',
+              hint: 'Send privately to anyone',
+              href: '/wallet/private/send',
+            },
+            {
+              label: 'Move out',
+              icon: 'request',
+              hint: 'Move out to your balance',
+              href: '/wallet/private/out',
+            },
+          ]}
         />
-        <PrivateAction
-          href="/wallet/private/send"
-          icon="send"
-          label="Send privately"
-          sub="To anyone"
-          tone="coral"
-        />
-        <PrivateAction
-          href="/wallet/private/out"
-          icon="up"
-          label="Move out"
-          sub="Back to your balance"
-        />
-      </div>
+      </ScreenField>
 
-      <section className="w-howpriv" aria-label="What stays private">
-        <h2 className="w-section">What stays private</h2>
-        <ul>
-          <li>
-            <span className="w-howpriv-icon">
-              <Icon name="eyeOff" size={18} />
-            </span>
-            <span>
-              <strong>Hidden on {chainName}</strong>
-              <span>
-                Your private balance doesn’t show on {chainName}’s explorer. Only you can see it,
-                once your passkey says it’s you.
-              </span>
-            </span>
-          </li>
-          <li>
-            <span className="w-howpriv-icon">
-              <Icon name="lock" size={18} />
-            </span>
-            <span>
-              <strong>Who you pay stays between you</strong>
-              <span>
-                Dollars you send privately land in their private balance. {chainName} sees dollars
-                going into the zone, and how many, but not who they’re for.
-              </span>
-            </span>
-          </li>
-          <li>
-            <span className="w-howpriv-icon">
-              <Icon name="shield" size={18} />
-            </span>
-            <span>
-              <strong>Run by {zone.operator}</strong>
-              <span>
-                Like a bank, whoever runs the zone can see inside it. Moving in and out shows on{' '}
-                {chainName} as an amount.
-              </span>
-            </span>
-          </li>
-        </ul>
-      </section>
-
-      <div className="w-section-row">
-        <h2 className="w-section">Private activity</h2>
-      </div>
-      {ready ? (
-        entries.length ? (
-          <div className="w-entries">
-            {entries.map((entry) => (
-              <PrivateRow key={entry.id} entry={entry} />
-            ))}
-          </div>
-        ) : (
-          <div className="w-empty w-empty-art">
-            <Art name="reni-key" size={120} className="w-bob" />
-            <strong>Nothing private yet</strong>
-            <span>Move dollars in, or send someone dollars privately. It lands in seconds.</span>
-          </div>
-        )
-      ) : (
-        <p className="w-quiet">Show your private balance to see what moved through it.</p>
-      )}
-    </div>
-  )
-}
-
-function PrivateAction({
-  href,
-  icon,
-  label,
-  sub,
-  tone,
-}: {
-  href: string
-  icon: IconName
-  label: string
-  sub: string
-  tone?: 'coral'
-}) {
-  return (
-    <Link href={href} className={`w-privact${tone ? ` w-privact-${tone}` : ''}`}>
-      <span className="w-privact-disc">
-        <Icon name={icon} size={18} />
-      </span>
-      <span className="w-privact-label">{label}</span>
-      <span className="w-privact-sub">{sub}</span>
-    </Link>
+      <Sheet
+        main={
+          <>
+            {problem ? (
+              <p className="w-sheet-problem" role="alert">
+                <Icon name="info" size={18} />
+                {problem}
+              </p>
+            ) : null}
+            {status === 'unreachable' ? (
+              <p className="w-sheet-problem" role="alert">
+                <Icon name="info" size={18} />
+                The private zone isn’t answering right now. Your dollars are safe there; try again
+                soon.
+              </p>
+            ) : null}
+            <SheetHead>Private activity</SheetHead>
+            {ready ? (
+              entries.length ? (
+                <div className="w-entries">
+                  {entries.map((entry) => (
+                    <PrivateRow key={entry.id} entry={entry} />
+                  ))}
+                </div>
+              ) : (
+                <div className="sf-none">
+                  <strong className="sf-none-title">Nothing private yet</strong>
+                  <span>
+                    Move dollars in, or send someone dollars privately. It lands in seconds.
+                  </span>
+                </div>
+              )
+            ) : (
+              <div className="sf-none">
+                <Icon name="lock" size={22} />
+                <span>Show your private balance to see what moved through it.</span>
+              </div>
+            )}
+          </>
+        }
+        side={
+          <>
+            <SheetHead>What stays private</SheetHead>
+            <FactList
+              label="What stays private"
+              facts={[
+                {
+                  icon: 'lock',
+                  title: `Hidden on ${chainName}`,
+                  text: `Your private balance isn’t on ${chainName}’s explorer. Only you see it, once your passkey says it’s you.`,
+                },
+                {
+                  icon: 'send',
+                  title: 'Who you pay stays between you',
+                  text: `${chainName} sees dollars go into the zone, and how many, but not who they’re for.`,
+                },
+                {
+                  icon: 'bank',
+                  title: `Run by ${zone.operator}`,
+                  text: `Like a bank, whoever runs the zone can see inside it. Moving in and out shows on ${chainName} as an amount.`,
+                },
+              ]}
+            />
+          </>
+        }
+      />
+    </FieldPage>
   )
 }
 

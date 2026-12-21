@@ -122,6 +122,8 @@ export interface KeysValue {
   switchOn: (key: KeyView) => Promise<KeyView>
   freeze: (key: KeyView) => Promise<void>
   unfreeze: (key: KeyView) => Promise<void>
+  /** Changes what the key may spend each period (dollars, as typed). */
+  setLimit: (key: KeyView, limit: string) => Promise<void>
   remove: (key: KeyView) => Promise<void>
   newToken: (key: KeyView) => Promise<string>
   payments: (key: KeyView) => Promise<KeyPaymentView[]>
@@ -549,6 +551,26 @@ export function useKeys({
     [address, authed, network, refresh, unlock],
   )
 
+  /** A new limit goes on Tempo first (Face ID), then Ren records it once the chain shows it. */
+  const setLimit = useCallback(
+    async (key: KeyView, limit: string) => {
+      if (!address || !key.key_id) return
+      const account = await unlock(0n)
+      await Actions.accessKey.updateLimitSync(
+        relayedClient(network, account) as never,
+        {
+          accessKey: key.key_id,
+          token: key.token,
+          limit: BigInt(Math.round(Number(limit) * 1e6)),
+          feePayer: true,
+        } as never,
+      )
+      await authed(`wallets/${address}/keys/${key.id}/limit`, { method: 'POST', body: { limit } })
+      await refresh()
+    },
+    [address, authed, network, refresh, unlock],
+  )
+
   /** Removing is for good: Ren forgets it at once, then Tempo revokes it. */
   const remove = useCallback(
     async (key: KeyView) => {
@@ -692,6 +714,7 @@ export function useKeys({
       switchOn,
       freeze,
       unfreeze,
+      setLimit,
       remove,
       newToken,
       payments,
@@ -718,6 +741,7 @@ export function useKeys({
       received,
       refresh,
       remove,
+      setLimit,
       signIn,
       signInOnce,
       spend,

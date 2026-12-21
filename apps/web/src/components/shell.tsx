@@ -6,6 +6,7 @@ import { useEffect } from 'react'
 import { chainName } from '@/lib/chain'
 import { Art, Icon, type IconName } from './brand'
 import { DockBrand } from './wallet/shell'
+import { WalletTheme } from './wallet/theme'
 
 const TABS: { href: string; label: string; icon: IconName; also?: string[] }[] = [
   { href: '/dashboard', label: 'Today', icon: 'home' },
@@ -76,6 +77,7 @@ export function Shell({
 
   return (
     <div className="w-app shop-mode">
+      <WalletTheme />
       <header className="w-top shop-top">
         <Link href="/wallet" className="shop-back" aria-label="Back to your wallet">
           <Icon name="back" size={18} />

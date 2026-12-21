@@ -1,13 +1,14 @@
 /**
- * Ren's wallet is dark, always: raspberry on black. The root layout's script makes the wallet's
- * pages dark before the first paint, and the wallet keeps them so while it's open
- * (components/wallet/theme.tsx). Pages outside the wallet (pay pages, stalls, the site) stay light.
+ * Ren is dark, always: raspberry on black. The root layout's script makes the wallet's and the
+ * shop's pages (the shop overview and the till) dark before the first paint, and they keep it so
+ * while open (components/wallet/theme.tsx). What customers see (pay pages, stalls, the site) stays
+ * light.
  */
 
 /** The browser's and the phone's top bar, in the page's colour. */
 export const BAR = { light: '#F6F1F0', dark: '#000000' }
 
-const WALLET_PATH = /^\/wallet(\/|$)/
+const WALLET_PATH = /^\/(wallet|dashboard|charge)(\/|$)/
 
 /** In the wallet: dark. */
 export function applyTheme() {

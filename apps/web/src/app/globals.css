@@ -1,7 +1,7 @@
 /*
  * Ren on the web: the same system as the app.
  *
- * Mint paper, green money and watermelon pay; Manrope; 2px ink outlines instead of shadows; pills with a round cap
+ * Mint paper, green money and watermelon pay; Geist; 2px ink outlines instead of shadows; pills with a round cap
  * for every primary action. The painted art (Reni, the shop badge, the receipt terminal) carries
  * the moments that matter: an empty state, a new terminal, a payment landing.
  */
@@ -40,7 +40,7 @@
   --dark: #1e1a1c; /* text on bright colours (white, watermelon), in either theme */
   --on-fill: var(--surface); /* light text on a dark fill */
 
-  --font: "Manrope", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font: var(--font-geist), "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --spring: cubic-bezier(0.32, 0.72, 0, 1);
   /* Motion: one feel everywhere. Ease-out for anything entering, leaving or pressed; in-out for
      something already on screen moving to a new place. */
@@ -141,6 +141,12 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Geist reads heavy: emphasis is semibold, never bold. */
+strong,
+b {
+  font-weight: 600;
+}
+
 a {
   color: inherit;
 }
@@ -203,7 +209,7 @@ p {
   border-radius: 999px;
   background: var(--sunken);
   font-size: 0.8125rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--muted);
 }
 
@@ -231,7 +237,7 @@ p {
   background: var(--bg);
   color: var(--fg);
   font-size: var(--pill-fs);
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: none;
   cursor: pointer;
   transition:
@@ -245,7 +251,7 @@ p {
   --fg: var(--dark);
   --cap: #fff;
   --cap-fg: var(--coral-deep);
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .pill[data-tone="light"] {
@@ -322,7 +328,7 @@ p {
   border-radius: 999px;
   background: var(--sunken);
   font-size: 0.8125rem;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -371,7 +377,7 @@ p {
 
 .card-head h2 {
   font-size: 1.125rem;
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: -0.01em;
 }
 
@@ -442,7 +448,7 @@ p {
 
 .row-title {
   display: block;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -460,7 +466,7 @@ p {
 }
 
 .row-amount {
-  font-weight: 700;
+  font-weight: 500;
   font-size: 1.0625rem;
   text-align: right;
 }
@@ -515,7 +521,7 @@ p {
 
 .empty h3 {
   font-size: 1.25rem;
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: -0.02em;
 }
 
@@ -572,7 +578,7 @@ p {
 
 .sheet h2 {
   font-size: 1.75rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.035em;
   line-height: 1.1;
 }
@@ -615,7 +621,7 @@ p {
   background: var(--fill);
   color: #fff;
   font-size: 0.75rem;
-  font-weight: 700;
+  font-weight: 500;
   transform: translateY(0.15rem);
 }
 
@@ -670,7 +676,7 @@ p {
   border-radius: 0.9rem;
   background: var(--paper);
   font-size: 1.5rem;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .code span:nth-child(3) {
@@ -690,7 +696,7 @@ p {
   background: none;
   text-decoration: underline;
   text-underline-offset: 3px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink);
   cursor: pointer;
 }
@@ -739,7 +745,7 @@ p {
 
 .amount-value {
   font-size: clamp(3.5rem, 16vw, 5rem);
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.05em;
   line-height: 1;
   overflow-wrap: anywhere;
@@ -829,7 +835,7 @@ p {
 
 .await-amount {
   font-size: clamp(2.75rem, 12vw, 3.75rem);
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.045em;
   line-height: 1;
 }
@@ -843,7 +849,7 @@ p {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .waiting svg {
@@ -892,7 +898,7 @@ p {
   display: grid;
   justify-items: center;
   line-height: 1.1;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .receipt-text small {
@@ -933,7 +939,7 @@ p {
 .paid h1 {
   margin-top: 1.25rem;
   font-size: 2rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.035em;
 }
 
@@ -950,7 +956,7 @@ p {
 }
 
 .textlink {
-  font-weight: 600;
+  font-weight: 500;
   text-underline-offset: 4px;
 }
 
@@ -982,7 +988,7 @@ p {
 
 .manual h2 {
   font-size: 1rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .manual > p {
@@ -997,7 +1003,7 @@ p {
 
 .field-label {
   font-size: 0.8125rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--muted);
 }
 
@@ -1015,7 +1021,7 @@ p {
   flex: 1;
   min-width: 0;
   font-family: var(--font);
-  font-weight: 600;
+  font-weight: 500;
   font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
@@ -1152,7 +1158,7 @@ p {
   display: block;
   font-family: var(--font);
   font-size: 0.8125rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--muted);
 }
 
@@ -1237,7 +1243,7 @@ p {
 
 .wallet-problem {
   color: var(--danger);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .wallet-none {
@@ -1266,7 +1272,7 @@ p {
 
 .notice h2 {
   font-size: 1.5rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.03em;
 }
 
@@ -1277,7 +1283,7 @@ p {
 
 .notice code {
   font-family: var(--font);
-  font-weight: 700;
+  font-weight: 500;
   color: var(--ink);
 }
 
@@ -1306,7 +1312,7 @@ p {
   border-radius: 999px;
   background: var(--sunken);
   font-size: 0.8125rem;
-  font-weight: 700;
+  font-weight: 500;
   cursor: pointer;
   transition: transform 0.3s var(--spring);
 }
@@ -1358,7 +1364,7 @@ p {
 
 .keep-head strong {
   font-size: 1.625rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
 }
@@ -1388,7 +1394,7 @@ p {
 .keep h2 {
   margin: 1rem 0 0.25rem;
   font-size: 1.3125rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.035em;
 }
 
@@ -1403,7 +1409,7 @@ p {
   gap: 0.35rem;
   margin: 0.875rem 0 0.75rem;
   font-size: 0.8125rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .keep-name input {
@@ -1415,7 +1421,7 @@ p {
   color: var(--ink);
   font: inherit;
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 500;
   outline: none;
 }
 

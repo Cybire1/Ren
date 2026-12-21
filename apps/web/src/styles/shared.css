@@ -38,7 +38,7 @@ a.sh-card:active {
 
 .sh-card-head strong {
   font-size: 1rem;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .sh-card-head small {
@@ -113,7 +113,7 @@ a.sh-card:active {
   color: var(--ink);
   font: inherit;
   font-size: 0.875rem;
-  font-weight: 700;
+  font-weight: 500;
   cursor: pointer;
   transition:
     transform 0.2s var(--spring),
@@ -168,13 +168,13 @@ a.sh-card:active {
 
 .sh-threshold button strong {
   font-size: 1.25rem;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .sh-threshold button small {
   color: var(--muted);
   font-size: 0.6875rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .sh-threshold button[data-on="yes"] {
@@ -204,7 +204,7 @@ a.sh-card:active {
 
 .sh-balance > strong {
   font-size: 2.6rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
 }
@@ -233,7 +233,7 @@ a.sh-card:active {
 .sh-pay h2 {
   margin: 0 0 0.5rem;
   font-size: 1rem;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .sh-amount {
@@ -249,7 +249,7 @@ a.sh-card:active {
 .sh-amount span {
   color: var(--muted);
   font-size: 1.5rem;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .sh-amount input {
@@ -259,7 +259,7 @@ a.sh-card:active {
   color: var(--ink);
   font: inherit;
   font-size: 2rem;
-  font-weight: 800;
+  font-weight: 600;
   outline: none;
 }
 
@@ -279,7 +279,7 @@ a.sh-card:active {
 
 .sh-proposal-head strong {
   font-size: 1.6rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.03em;
 }
 
@@ -330,7 +330,7 @@ a.sh-card:active {
   border-radius: 999px;
   background: var(--sunken);
   font-size: 0.75rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .sh-answers li[data-decision="approve"] {
@@ -481,7 +481,7 @@ a.sh-card:active {
 .sh-seats-head strong {
   color: var(--muted);
   font-size: 0.75rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -511,7 +511,7 @@ a.sh-card:active {
 
 .sh-seat-row strong {
   font-size: 0.9375rem;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .sh-seat-row small {

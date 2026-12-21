@@ -2,21 +2,14 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { Awning } from '@/components/awning'
-import { Art, Icon } from '@/components/brand'
+import { Icon } from '@/components/brand'
 import { chainName, onTempo } from '@/lib/chain'
-import { formatUsd, toBase } from '@/lib/wallet/money'
 import { AllowanceCards } from './allowance'
-import { DollarCardRow } from './dollar-card'
-import { KeysCard } from './keys'
+import { Doors, HomeField } from './home-field'
 import { OtherDollarsCard } from './other-dollars'
-import { PrivateCard } from './private'
 import { isTempoAccount, isUnnamed, useWallet } from './provider'
-import { TempoAccountCards } from './shared'
-import { ActionTile, Avatar, BalanceCard, EntryRow, isFresh } from './ui'
-
-const greetingFor = (hour: number) =>
-  hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
+import { Avatar, EntryRow, isFresh } from './ui'
+import { WhoCanSpend } from './who'
 
 /** Today, Yesterday, or the date: the headings Recent is grouped under. */
 function dayOf(at: number) {
@@ -28,72 +21,19 @@ function dayOf(at: number) {
 }
 
 /**
- * Home is for paying, and you should never have to look for your money: the app's Home. The
- * balance opens the screen on a solid green card (money at rest is green across Ren), Pay sits
- * right beneath it with Send and Request beside it, and the people you pay are one tap away.
- * Money that just landed shows on the card and glows in Recent. A wallet with nothing in it
- * yet gets the first steps instead.
+ * Home: the balance on a dark vault card with Reni holding the key, Pay, Send, Request and Add
+ * money as tiles, then who can spend your money as a stack of cards (agents, family, cards, each
+ * with what it has left and a freeze button), the wallet's other tiles, the people you pay and
+ * what just happened. On a desk the card and the tiles sit over the sheet's two columns.
  */
 export function Home() {
-  const { profile, balance, activity, activityLoaded, activityUnread, contacts, network } =
-    useWallet()
+  const { profile, balance, activity, activityLoaded, activityUnread, contacts } = useWallet()
   if (!profile) return null
   // A Tempo Account is the wallet: what needs a Ren passkey (keys, backup, cards, a shop) stays off.
   const ren = !isTempoAccount(profile)
-  const empty = balance === 0n
-  const firstRun = empty && activity.length === 0
-  const now = new Date()
-  const greeting = greetingFor(now.getHours())
+  const firstRun = balance === 0n && activity.length === 0
   const newest = activity[0]
   const fresh = newest && isFresh(newest) ? newest : null
-
-  const hello = (
-    <div className="w-hello">
-      <Link href="/wallet/profile" className="w-hello-face" aria-label="Your profile">
-        <Avatar name={profile.name} id={profile.address} size={34} />
-      </Link>
-      <div className="w-hello-text">
-        <span className="w-hello-small">{greeting}</span>
-        <span className="w-hello-date">
-          {now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}
-        </span>
-        <strong>
-          <span className="w-hello-greet">{greeting}, </span>
-          {profile.name ? profile.name.split(' ')[0] : 'there'}
-        </strong>
-      </div>
-      <Link href="/wallet/activity" className="round w-hello-bell" aria-label="Activity">
-        <Icon name="bell" size={18} />
-      </Link>
-    </div>
-  )
-
-  if (firstRun)
-    return (
-      <div className="w-screen w-home">
-        <div className="w-home-main">
-          {hello}
-          {profile.name ? null : <NameYourself />}
-          <BalanceCard empty />
-          {ren ? (
-            <>
-              {/* Dollars someone sent privately are here even when the balance above is empty. */}
-              <PrivateCard />
-              <AllowanceCards />
-              <KeysCard />
-              {onTempo ? <TempoAccountCards /> : null}
-              {onTempo ? <DollarCardRow /> : null}
-            </>
-          ) : (
-            <TempoAccountCard />
-          )}
-        </div>
-        <div className="w-home-side">
-          <FirstSteps />
-          {ren ? <ShopCard /> : null}
-        </div>
-      </div>
-    )
 
   const recent: React.ReactNode[] = []
   let lastDay = ''
@@ -110,123 +50,81 @@ export function Home() {
   }
 
   return (
-    <div className="w-screen w-home">
-      <div className="w-home-main">
-        {hello}
+    <div className="w-screen w-home hf-page hf-home home-slab">
+      <HomeField fresh={fresh} />
 
-        {profile.name ? null : <NameYourself />}
-
-        <BalanceCard fresh={fresh} />
-
-        <div className="w-hero">
-          <Link href="/wallet/pay" className="w-pay" aria-label="Pay. Scan a code or pay a link">
-            <span className="w-pay-icons">
-              <span className="w-pay-icon w-pay-icon-coral">
-                <Icon name="scan" size={22} />
-              </span>
-              <span className="w-pay-icon">
-                <Icon name="tap" size={22} />
-              </span>
-            </span>
-            <span>
-              <span className="w-pay-label">Pay</span>
-              <span className="w-pay-sub">Scan a code or pay a link</span>
-            </span>
-          </Link>
-          <div className="w-hero-side">
-            <ActionTile kind="send" />
-            <ActionTile kind="request" />
-          </div>
+      <div className="hf-sheet">
+        <div className="hf-sheet-main">
+          {profile.name ? null : <NameYourself />}
+          {ren ? (
+            <>
+              <WhoCanSpend />
+              <Doors withKeys={false} />
+              <OtherDollarsCard />
+              <AllowanceCards />
+            </>
+          ) : (
+            <TempoAccountCard />
+          )}
         </div>
 
-        {/* Cash out, where everyone sees it: one button, and the next screen asks where to (your
-            accounts, or a new one starting with your own country). */}
-        {ren ? (
-          <>
-            {onTempo ? <CashOutRow /> : null}
-            <OtherDollarsCard />
-            <PrivateCard />
-            <AllowanceCards />
-            <KeysCard />
-            {onTempo ? <TempoAccountCards /> : null}
-            {/* Beside the keys (the Ren Card is one of them): a card number for anywhere online. */}
-            {onTempo ? <DollarCardRow /> : null}
-            <ShopCard />
-          </>
-        ) : (
-          <TempoAccountCard />
-        )}
+        <div className="hf-sheet-side">
+          {firstRun ? (
+            <FirstSteps />
+          ) : (
+            <>
+              <div className="w-section-row">
+                <h2 className="w-section">Send again</h2>
+                {contacts.length > 0 ? (
+                  <Link href="/wallet/send" className="w-see-all">
+                    All people
+                  </Link>
+                ) : null}
+              </div>
+              <div className="w-people">
+                <Link href="/wallet/send" className="w-person" aria-label="Pay someone new">
+                  <span className="w-person-new">
+                    <Icon name="plus" size={22} />
+                  </span>
+                  <span>New</span>
+                </Link>
+                {contacts.slice(0, 8).map((c) => (
+                  <Link
+                    key={c.address}
+                    href={`/wallet/send/${c.address}?name=${encodeURIComponent(c.name)}${c.currency ? `&cur=${c.currency}` : ''}`}
+                    className="w-person"
+                    aria-label={`Send to ${c.name}`}
+                  >
+                    <Avatar name={c.name} id={c.address} size={56} />
+                    <span>{isUnnamed(c.name) ? c.address.slice(0, 6) : c.name.split(' ')[0]}</span>
+                  </Link>
+                ))}
+              </div>
 
-        {empty ? (
-          <Link href="/wallet/add" className="w-notice">
-            <span className="w-notice-icon">
-              <Icon name="plus" size={20} />
-            </span>
-            <span className="w-notice-text">
-              <strong>
-                {network === 'testnet' ? 'Add test dollars' : 'Add money to keep paying'}
-              </strong>
-              <span>
-                {network === 'testnet'
-                  ? `$5 a day, free on ${chainName} testnet. Arrives in about a second.`
-                  : `Send ${onTempo ? 'OUSD' : 'AUSD'} on ${chainName} to your address.`}
-              </span>
-            </span>
-            <span className="w-notice-cta">Add</span>
-          </Link>
-        ) : null}
-      </div>
-
-      <div className="w-home-side">
-        <div className="w-section-row">
-          <h2 className="w-section">Send again</h2>
-          {contacts.length > 0 ? (
-            <Link href="/wallet/send" className="w-see-all">
-              All people
-            </Link>
-          ) : null}
+              <div className="w-section-row">
+                <h2 className="w-section">Recent</h2>
+                {activity.length > 3 ? (
+                  <Link href="/wallet/activity" className="w-see-all">
+                    See all
+                  </Link>
+                ) : null}
+              </div>
+              {activity.length === 0 && !activityLoaded ? (
+                <p className="w-quiet">
+                  {activityUnread
+                    ? 'Your payments didn’t load. Ren keeps trying.'
+                    : 'Loading your payments…'}
+                </p>
+              ) : activity.length === 0 ? (
+                <p className="w-quiet">Your payments show up here the moment they land.</p>
+              ) : (
+                <div className="w-entries" data-more={activity.length > 3 ? 'true' : undefined}>
+                  {recent}
+                </div>
+              )}
+            </>
+          )}
         </div>
-        <div className="w-people">
-          <Link href="/wallet/send" className="w-person" aria-label="Pay someone new">
-            <span className="w-person-new">
-              <Icon name="plus" size={22} />
-            </span>
-            <span>New</span>
-          </Link>
-          {contacts.slice(0, 8).map((c) => (
-            <Link
-              key={c.address}
-              href={`/wallet/send/${c.address}?name=${encodeURIComponent(c.name)}${c.currency ? `&cur=${c.currency}` : ''}`}
-              className="w-person"
-              aria-label={`Send to ${c.name}`}
-            >
-              <Avatar name={c.name} id={c.address} size={56} />
-              <span>{isUnnamed(c.name) ? c.address.slice(0, 6) : c.name.split(' ')[0]}</span>
-            </Link>
-          ))}
-        </div>
-
-        <div className="w-section-row">
-          <h2 className="w-section">Recent</h2>
-          {activity.length > 3 ? (
-            <Link href="/wallet/activity" className="w-see-all">
-              See all
-            </Link>
-          ) : null}
-        </div>
-        {activity.length === 0 && !activityLoaded ? (
-          <p className="w-quiet">
-            {activityUnread
-              ? 'Your payments didn’t load. Ren keeps trying.'
-              : 'Loading your payments…'}
-          </p>
-        ) : activity.length === 0 ? (
-          <p className="w-quiet">Your payments show up here the moment they land.</p>
-        ) : (
-          <div className="w-entries" data-more={activity.length > 3 ? 'true' : undefined}>
-            {recent}
-          </div>
-        )}
       </div>
     </div>
   )
@@ -247,25 +145,6 @@ function TempoAccountCard() {
         <small>Your Tempo account</small>
         <strong>{profile?.email || 'Signed in with Tempo'}</strong>
         <span>Ren sends up to $50 a day without asking. More, and Tempo asks you.</span>
-      </span>
-      <span className="w-privcard-go w-keyscard-arrow" aria-hidden="true">
-        <Icon name="arrow" size={18} />
-      </span>
-    </Link>
-  )
-}
-
-/** Home's one Cash out button: a bank or mobile money in any country Ren pays out to. */
-function CashOutRow() {
-  return (
-    <Link href="/wallet/cash-out" className="w-keyscard">
-      <span className="w-keyscard-icon w-keyscard-icon-key">
-        <Icon name="out" size={20} />
-      </span>
-      <span className="w-keyscard-text">
-        <small>Cash out</small>
-        <strong>To your bank or mobile money</strong>
-        <span>Your accounts, or a new country</span>
       </span>
       <span className="w-privcard-go w-keyscard-arrow" aria-hidden="true">
         <Icon name="arrow" size={18} />
@@ -312,43 +191,6 @@ function FirstSteps() {
         ))}
       </ol>
     </section>
-  )
-}
-
-/**
- * Your shop, one of the wallet's features, under the stall's awning as in the app: the way into
- * shop mode. Signed in, it shows today's takings; otherwise the passkey signs you in on the way;
- * with no shop yet, it opens one.
- */
-function ShopCard() {
-  const { shop, knownShop } = useWallet()
-  const name = shop?.name ?? knownShop
-  const today = shop?.today
-  const line = shop
-    ? today && today.count > 0
-      ? `${formatUsd(toBase(today.total))} today, ${today.count} ${today.count === 1 ? 'sale' : 'sales'}`
-      : 'No sales yet today'
-    : name
-      ? 'Your passkey signs you in'
-      : 'Take payments into this wallet'
-  return (
-    <Link
-      href={shop ? '/dashboard' : name ? '/wallet/shop?go=signin' : '/wallet/shop?go=open'}
-      className="w-shopcard"
-    >
-      <Awning height={22} stripe={16} />
-      <span className="w-shopcard-body">
-        <Art name="badge-shop" size={50} className="w-face" />
-        <span className="w-shopcard-text">
-          <small>{name ? 'Your shop' : 'Run a shop?'}</small>
-          <strong>{name ?? 'Open a shop'}</strong>
-          <span>{line}</span>
-        </span>
-        <span className="w-shopcard-go">
-          <Icon name="arrow" size={18} />
-        </span>
-      </span>
-    </Link>
   )
 }
 

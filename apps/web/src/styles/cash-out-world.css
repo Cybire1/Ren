@@ -39,7 +39,7 @@
 .cw-balance small {
   color: var(--muted);
   font-size: 0.8125rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .cw-balance strong {
@@ -64,7 +64,7 @@
   margin: 18px 4px 8px;
   color: var(--muted);
   font-size: 0.75rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .cw-card {
@@ -154,7 +154,7 @@
 .cw-aside {
   color: var(--muted);
   font-size: 0.75rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .cw-add {
@@ -191,7 +191,7 @@
   border-radius: 24px;
   background: var(--surface);
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .cw-search input {
@@ -306,7 +306,7 @@
   background: var(--teal-deep);
   color: #fff;
   font-size: 0.6875rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .cw-way-facts {
@@ -348,7 +348,7 @@
   gap: 2px;
   padding: 10px 14px 8px;
   font-size: 1rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .cw-field > span {
@@ -389,7 +389,7 @@
   border-radius: 13px;
   background: transparent;
   color: var(--ink);
-  font: 700 0.8125rem var(--font);
+  font: 500 0.8125rem var(--font);
   cursor: pointer;
 }
 
@@ -405,7 +405,7 @@
   border: 0;
   background: transparent;
   color: var(--ink);
-  font: 700 1rem var(--font);
+  font: 500 1rem var(--font);
   text-align: left;
   cursor: pointer;
 }
@@ -429,7 +429,7 @@
   border-top: 1px solid var(--sunken);
   background: transparent;
   color: var(--ink);
-  font: 600 0.9375rem var(--font);
+  font: 500 0.9375rem var(--font);
   text-align: left;
   cursor: pointer;
 }
@@ -456,7 +456,7 @@
   border: 0;
   background: transparent;
   color: var(--teal-light);
-  font: 700 0.875rem var(--font);
+  font: 500 0.875rem var(--font);
   cursor: pointer;
 }
 
@@ -505,7 +505,7 @@
   margin: 0;
   color: var(--muted);
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 500;
   text-align: center;
 }
 
@@ -583,7 +583,7 @@
 .cw-receipt dd {
   margin: 0;
   font-size: 0.875rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .cw-facts dd[data-tone="teal"] {
@@ -598,7 +598,7 @@
   margin: 12px 0 0;
   color: var(--muted);
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .cw-held[data-out="yes"] {
@@ -700,7 +700,7 @@
 
 .cw-stage-top small[data-now="yes"] {
   color: var(--teal-light);
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .cw-receipt {
@@ -746,7 +746,7 @@
   color: var(--teal-light);
   font-size: 0.6875rem;
   font-style: normal;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 /* The ID check, as a step of its own: only abroad, only once, never a dead end. */
@@ -784,7 +784,7 @@
   padding: 0;
   list-style: none;
   font-size: 0.9375rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .cw-needs li {
@@ -879,7 +879,7 @@
   background: var(--tint-sand);
   color: var(--ink);
   font-size: 0.8125rem;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.45;
 }
 
