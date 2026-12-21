@@ -2,13 +2,13 @@ import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import { router, useLocalSearchParams } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
-import QRCode from 'react-native-qrcode-svg'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { Pressable, ScrollView, Share, StyleSheet, View } from 'react-native'
+import Animated, { FadeInUp } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { chainName, isTestnet, network, onTempo, webUrl } from '@/lib/config'
 import { personLink } from '@/lib/links'
-import { currencyInfo, type DisplayCurrency, formatUsd } from '@/lib/money'
+import { currencyInfo, formatUsd } from '@/lib/money'
 import { rateLabel, ratesLive } from '@/lib/rates'
 import {
   endSession,
@@ -18,35 +18,65 @@ import {
   useSessionState,
 } from '@/lib/session'
 import { useStall } from '@/lib/stall'
-import { colors, palette } from '@/lib/theme'
+import { colors } from '@/lib/theme'
 import { vaultSavedAt } from '@/lib/vault'
 import { useWallet } from '@/lib/wallet'
-import { Avatar } from '@/ui/art'
+import { peekEdge, ReniPeek } from '@/ui/art'
 import { dockClearance } from '@/ui/Dock'
-import { Icon } from '@/ui/Icon'
-import { Ping } from '@/ui/motion'
+import { Icon, type IconName } from '@/ui/Icon'
+import { PassCode } from '@/ui/PassCode'
 import { CurrencySheet } from '@/ui/ProfileForm'
-import { Sticker, Txt } from '@/ui/primitives'
+import { Txt } from '@/ui/primitives'
+import { Tray } from '@/ui/Tray'
+
+/** Ren's raspberry, and the ink that sits on it. */
+const RASP = colors.coral
+const INK = colors.dark
+/** Ink at a share of full strength, for the quieter lines on the pass. */
+const inkSoft = (alpha: number) => `rgba(30,26,28,${alpha})`
+/** The pass's code tile: a warm white, so the dots read as ink on paper. */
+const TILE = '#FFF4F6'
+const CARD = colors.surface
+const RAISED = '#232022'
+const PEEK = 108
+
+const dollars = (base: bigint) => formatUsd(base).replace(/\.00$/, '')
+
+/** A smaller name when its longest word wouldn't fit beside the code at full size. */
+function nameSize(name: string) {
+  const longest = Math.max(0, ...name.split(/\s+/).map((word) => word.length))
+  if (longest > 11) return 26
+  if (longest > 7 || name.length > 16) return 31
+  return 38
+}
 
 /**
- * You, as a Kova pass: an identity card with your face, your address and your code, torn
- * along a perforation like a boarding pass. Below it, what you've done with Kova, then three
- * cards that each show something true rather than a setting: your money at today's rate and how
- * your keys protect you right now. Your shop is on Home, under Pay.
+ * You. Your Ren pass on top (name, address, the code people scan to pay you), round Copy, Share
+ * and Scan under it, then short rows that each answer one thing: is the passkey open, is there a
+ * backup, what your money shows in, and the ways money leaves. The passkey's rules open in a tray.
+ * The web's You is the same screen (apps/web components/wallet/profile.tsx).
  */
 export default function Profile() {
   const { profile, activity, contacts, setCurrency, signOut, account } = useWallet()
   const stall = useStall()
+  const session = useSessionState()
   const insets = useSafeAreaInsets()
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [copied, setCopied] = useState(false)
-  // Development only: kova://profile?scroll=end opens at the bottom, for checking the cards there.
-  const { scroll } = useLocalSearchParams<{ scroll?: string }>()
+  const [tray, setTray] = useState<'passkey' | null>(null)
+  const [picking, setPicking] = useState(false)
+  const [vaultAt, setVaultAt] = useState<number | null>(null)
+  useEffect(() => {
+    void vaultSavedAt().then(setVaultAt)
+  }, [])
+  // Development only: kova://profile?scroll=end opens at the bottom, ?tray=passkey with the tray up.
+  const { scroll, tray: openTray } = useLocalSearchParams<{ scroll?: string; tray?: string }>()
   const scroller = useRef<ScrollView>(null)
   useEffect(() => {
     if (__DEV__ && scroll === 'end')
       setTimeout(() => scroller.current?.scrollToEnd({ animated: false }), 400)
-  }, [scroll])
+    if (__DEV__ && openTray === 'passkey') setTimeout(() => setTray('passkey'), 400)
+  }, [scroll, openTray])
 
   const stats = useMemo(() => {
     const out = activity.filter((e) => e.kind === 'paid' || e.kind === 'sent')
@@ -61,6 +91,11 @@ export default function Profile() {
     name: profile.name,
     currency: profile.currency,
   })
+  const money = currencyInfo[profile.currency]
+  const clock = `${Math.floor(session.msLeft / 60_000)}:${String(
+    Math.floor((session.msLeft % 60_000) / 1000),
+  ).padStart(2, '0')}`
+  const backedUp = Boolean(account?.config)
 
   const copy = async () => {
     await Clipboard.setStringAsync(profile.address)
@@ -84,247 +119,179 @@ export default function Profile() {
       </Txt>
 
       {/* The pass */}
-      <View style={styles.pass}>
+      <Animated.View entering={FadeInUp.duration(420)} style={styles.pass}>
+        <View style={styles.peek} pointerEvents="none">
+          <ReniPeek width={PEEK} />
+        </View>
         <View style={styles.passTop}>
-          <View style={styles.ring}>
-            <Avatar name={profile.name} id={profile.address} size={54} />
+          <Txt weight="medium" size={13} color={inkSoft(0.72)}>
+            Member since {since.toLocaleDateString([], { month: 'short', year: 'numeric' })}
+          </Txt>
+          <View style={styles.net}>
+            <View style={styles.netDot} />
+            <Txt weight="bold" size={12} color={INK}>
+              {chainName} {network.id === 'testnet' ? 'testnet' : 'mainnet'}
+            </Txt>
           </View>
-          <View style={{ flex: 1 }}>
+        </View>
+        <View style={styles.passMid}>
+          <View style={{ flex: 1, gap: 10 }}>
             <Txt
               weight="bold"
-              size={22}
-              color={colors.white}
-              numberOfLines={1}
-              style={{ letterSpacing: -0.4 }}
+              size={nameSize(profile.name)}
+              color={INK}
+              style={{ letterSpacing: -nameSize(profile.name) * 0.04 }}
             >
-              {profile.name}
+              {profile.name || 'Your wallet'}
             </Txt>
-            <Txt size={13} color={colors.onInk}>
-              Member since {since.toLocaleDateString([], { month: 'short', year: 'numeric' })}
+            <Txt weight="semi" size={15} color={inkSoft(0.78)}>
+              {profile.address.slice(0, 6)}…{profile.address.slice(-4)}
             </Txt>
-          </View>
-        </View>
-
-        <View style={styles.tear} pointerEvents="none">
-          <View style={[styles.notch, { left: -13 }]} />
-          <View style={styles.perforation} />
-          <View style={[styles.notch, { right: -13 }]} />
-        </View>
-
-        <View style={styles.passBottom}>
-          <View style={{ flex: 1, gap: 10 }}>
-            <View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Txt size={12} color={colors.onInk}>
-                  Your address on {chainName}
-                </Txt>
-                <View style={styles.network}>
-                  <View
-                    style={[
-                      styles.dot,
-                      {
-                        backgroundColor:
-                          network.id === 'testnet' ? colors.yellow : colors.tealLight,
-                      },
-                    ]}
-                  />
-                  <Txt weight="semi" size={10} color={colors.white}>
-                    {network.id === 'testnet' ? 'Testnet' : 'Mainnet'}
-                  </Txt>
-                </View>
-              </View>
-              <Txt weight="semi" size={16} color={colors.white} style={{ letterSpacing: 0.4 }}>
-                {profile.address.slice(0, 8)}…{profile.address.slice(-6)}
-              </Txt>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Copy your address"
-              onPress={copy}
-              style={styles.copy}
-            >
-              <Icon name={copied ? 'check' : 'copy'} size={15} color={colors.ink} />
-              <Txt weight="semi" size={13}>
-                {copied ? 'Copied' : 'Copy'}
-              </Txt>
-            </Pressable>
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Show my Ren code"
+            accessibilityLabel="Show your Ren code bigger"
             onPress={() => router.push('/receive')}
-            style={styles.qr}
+            style={({ pressed }) => [styles.code, pressed && { transform: [{ scale: 0.97 }] }]}
           >
-            <QRCode
-              value={link}
-              size={68}
-              color={palette.light.ink}
-              backgroundColor="#FFFFFF"
-              ecl="L"
-            />
+            <PassCode value={link} size={108} ink={INK} coin={RASP} />
           </Pressable>
         </View>
-      </View>
+        {stats.payments > 0 || stats.people > 0 ? (
+          <View style={styles.stats}>
+            <Stat
+              value={String(stats.payments)}
+              label={stats.payments === 1 ? 'payment' : 'payments'}
+            />
+            <Stat value={String(stats.people)} label={stats.people === 1 ? 'person' : 'people'} />
+            <Stat value={formatUsd(stats.moved)} label="moved" />
+          </View>
+        ) : null}
+      </Animated.View>
 
-      {/* What you've done */}
-      <View style={styles.stats}>
-        <Stat
-          value={String(stats.payments)}
-          label={stats.payments === 1 ? 'Payment' : 'Payments'}
+      <View style={styles.actions}>
+        <Action
+          icon={copied ? 'check' : 'copy'}
+          label={copied ? 'Copied' : 'Copy'}
+          done={copied}
+          onPress={copy}
         />
-        <Stat value={String(stats.people)} label={stats.people === 1 ? 'Person' : 'People'} />
-        <Stat value={formatUsd(stats.moved).replace(/\.\d+$/, '')} label="Moved" />
+        <Action
+          icon="share"
+          label="Share"
+          onPress={() =>
+            void Share.share({
+              message: profile.name ? `Pay ${profile.name} on Ren: ${link}` : link,
+            })
+          }
+        />
+        <Action icon="scan" label="Scan" onPress={() => router.push('/scan')} />
       </View>
 
-      {/* Ramp's off-ramp runs on the web, where the same passkey opens this wallet. Monad mainnet
-          only: Ramp sells AUSD on Monad, and on testnet there's nothing to cash out. */}
-      {onTempo || isTestnet ? null : (
-        <Sticker
-          radius={24}
-          accessibilityLabel="Cash out to your bank or card"
-          onPress={() => void WebBrowser.openBrowserAsync(`${webUrl}/wallet/cash-out`)}
-          style={{ height: 62, marginTop: 14 }}
-        >
-          <View style={styles.cashOut}>
-            <View style={{ flex: 1 }}>
-              <Txt weight="semi" size={16}>
-                Cash out
-              </Txt>
-              <Txt size={13} color={colors.muted}>
-                To your bank or card, with Ramp Network
-              </Txt>
-            </View>
-            <Icon name="arrow" size={20} />
-          </View>
-        </Sticker>
-      )}
+      <View style={styles.group}>
+        {profile.demo ? null : (
+          <Row
+            icon="face"
+            label="Passkey"
+            onPress={() => setTray('passkey')}
+            value={
+              session.open ? (
+                <Txt weight="bold" size={15} color={RASP} style={{ fontVariant: ['tabular-nums'] }}>
+                  Open {clock}
+                </Txt>
+              ) : (
+                <View style={styles.valueRow}>
+                  <Icon name="lock" size={14} color={colors.muted} />
+                  <Txt weight="medium" size={15} color={colors.muted}>
+                    Locked
+                  </Txt>
+                </View>
+              )
+            }
+          />
+        )}
+        {/* A backup signer on Tempo (app/backup.tsx): lose the phone, keep the wallet. */}
+        {onTempo && !profile.demo ? (
+          <Row
+            icon={backedUp ? 'check' : 'lock'}
+            label="Backup"
+            onPress={() => router.push('/backup')}
+            value={
+              backedUp ? (
+                <Txt weight="medium" size={15} color={colors.muted}>
+                  {account?.signers.length} keys
+                </Txt>
+              ) : (
+                <View style={styles.pill}>
+                  <Txt weight="bold" size={13} color={INK}>
+                    Set up
+                  </Txt>
+                </View>
+              )
+            }
+          />
+        ) : null}
+        <Row
+          icon="web"
+          label="Money shows in"
+          sub={
+            profile.currency === 'USD'
+              ? undefined
+              : `$1 = ${money.symbol}${money.perUsd.toLocaleString('en-US', {
+                  maximumFractionDigits: money.decimals === 0 ? 2 : 4,
+                })}, ${ratesLive() ? rateLabel() : 'reference rate'}`
+          }
+          onPress={() => setPicking(true)}
+          chevron="chevronDown"
+          value={
+            <Txt weight="medium" size={15} color={colors.muted}>
+              {money.symbol} {profile.currency}
+            </Txt>
+          }
+        />
+      </View>
 
-      {/* On Tempo: one Cash out, as on Home: your accounts, or a new one starting with your own
-          country (app/cash-out-world.tsx). Nigeria opens the naira cash-out (app/cash-out.tsx). */}
-      {onTempo ? (
-        <Sticker
-          radius={24}
-          accessibilityLabel="Cash out. To your bank or mobile money"
-          onPress={() => router.push('/cash-out-world')}
-          style={{ height: 62, marginTop: 14 }}
-        >
-          <View style={[styles.cashOut, { gap: 14 }]}>
-            <Icon name="bank" size={22} />
-            <View style={{ flex: 1 }}>
-              <Txt weight="semi" size={16}>
-                Cash out
-              </Txt>
-              <Txt size={13} color={colors.muted} numberOfLines={1}>
-                To your bank or mobile money
-              </Txt>
-            </View>
-            <Icon name="arrow" size={20} />
-          </View>
-        </Sticker>
-      ) : null}
+      <View style={styles.group}>
+        {/* On Tempo: one Cash out, as on Home (app/cash-out-world.tsx). On Monad, Ramp's off-ramp
+            runs on the web, mainnet only: on testnet there's nothing to cash out. */}
+        {onTempo ? (
+          <Row icon="bank" label="Cash out" onPress={() => router.push('/cash-out-world')} />
+        ) : isTestnet ? null : (
+          <Row
+            icon="bank"
+            label="Cash out"
+            onPress={() => void WebBrowser.openBrowserAsync(`${webUrl}/wallet/cash-out`)}
+          />
+        )}
+        {onTempo ? (
+          <Row icon="card" label="Dollar card" onPress={() => router.push('/dollar-card')} />
+        ) : null}
+        {/* Shared wallets (any two of three approve) run in the browser, where this same passkey
+            approves (apps/web components/wallet/shared.tsx). */}
+        {onTempo ? (
+          <Row
+            icon="user"
+            label="Shared wallets"
+            onPress={() => void WebBrowser.openBrowserAsync(`${webUrl}/wallet/shared`)}
+          />
+        ) : null}
+        {/* Paying from a phone with no data, by dialling Ren's USSD code. Monad only for now. */}
+        {onTempo ? null : (
+          <Row icon="keypad" label="Pay by USSD" onPress={() => router.push('/ussd')} />
+        )}
+      </View>
 
-      {/* A backup signer on Tempo (app/backup.tsx): lose the phone, keep the wallet. */}
-      {onTempo ? (
-        <Sticker
-          radius={24}
-          accessibilityLabel="Backup. Lose your phone, keep your wallet"
-          onPress={() => router.push('/backup')}
-          style={{ height: 62, marginTop: 14 }}
-        >
-          <View style={[styles.cashOut, { gap: 14 }]}>
-            <Icon name={account?.config ? 'check' : 'lock'} size={22} />
-            <View style={{ flex: 1 }}>
-              <Txt weight="semi" size={16}>
-                Backup
-              </Txt>
-              <Txt size={13} color={colors.muted} numberOfLines={1}>
-                {account?.config
-                  ? `${account.signers.length} keys, either one approves`
-                  : 'Lose your phone, keep your wallet'}
-              </Txt>
-            </View>
-            <Icon name="arrow" size={20} />
-          </View>
-        </Sticker>
-      ) : null}
-
-      {/* Shared wallets on Tempo (any two of three approve) run in the browser, where this same
-          passkey approves (apps/web components/wallet/shared.tsx). */}
-      {onTempo ? (
-        <Sticker
-          radius={24}
-          accessibilityLabel="Shared wallets. Any two of three approve"
-          onPress={() => void WebBrowser.openBrowserAsync(`${webUrl}/wallet/shared`)}
-          style={{ height: 62, marginTop: 14 }}
-        >
-          <View style={[styles.cashOut, { gap: 14 }]}>
-            <Icon name="user" size={22} />
-            <View style={{ flex: 1 }}>
-              <Txt weight="semi" size={16}>
-                Shared wallets
-              </Txt>
-              <Txt size={13} color={colors.muted} numberOfLines={1}>
-                One wallet, a few of you. Any two of three approve
-              </Txt>
-            </View>
-            <Icon name="arrow" size={20} />
-          </View>
-        </Sticker>
-      ) : null}
-
-      {/* Paying from a phone with no data: a small pocket spent by dialling Ren's USSD code.
-          Monad only for now; on Tempo a basic phone becomes a key on this wallet (docs/parity-plan.md). */}
-      {onTempo ? null : (
-        <Sticker
-          radius={24}
-          accessibilityLabel="Pay by USSD, from any phone"
-          onPress={() => router.push('/ussd')}
-          style={{ height: 62, marginTop: 14 }}
-        >
-          <View style={[styles.cashOut, { gap: 14 }]}>
-            <Icon name="keypad" size={22} />
-            <View style={{ flex: 1 }}>
-              <Txt weight="semi" size={16}>
-                Pay by USSD
-              </Txt>
-              <Txt size={13} color={colors.muted}>
-                From any phone, even with no data
-              </Txt>
-            </View>
-            <Icon name="arrow" size={20} />
-          </View>
-        </Sticker>
-      )}
-
-      <MoneyCard
-        currency={profile.currency}
-        onChange={(next) => {
-          void Haptics.selectionAsync()
-          void setCurrency(next)
-        }}
-      />
       {profile.demo ? (
-        <View style={styles.keys}>
-          <View style={styles.keysTop}>
-            <View style={styles.keyIcon}>
-              <Icon name="info" size={19} color={colors.white} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Txt weight="bold" size={17}>
-                You’re in the demo account
-              </Txt>
-              <Txt size={14} color={colors.muted} style={{ marginTop: 2, lineHeight: 20 }}>
-                {isTestnet
-                  ? `A shared test wallet with test dollars, on ${chainName} testnet.`
-                  : 'A shared wallet for trying Ren, with a few dollars in it.'}{' '}
-                Your own Ren wallet is a passkey: remove this one and choose “Create my wallet”.
-              </Txt>
-            </View>
-          </View>
+        <View style={styles.note}>
+          <Icon name="info" size={18} color={colors.muted} />
+          <Txt size={14} color={colors.muted} style={{ flex: 1, lineHeight: 20 }}>
+            {isTestnet
+              ? `You’re in the demo account: a shared test wallet with test dollars, on ${chainName} testnet.`
+              : 'You’re in the demo account: a shared wallet for trying Ren, with a few dollars in it.'}{' '}
+            Your own Ren wallet is a passkey: remove this one and choose “Create my wallet”.
+          </Txt>
         </View>
-      ) : (
-        <KeysCard />
-      )}
+      ) : null}
 
       <View style={{ marginTop: 26, alignItems: 'center' }}>
         {confirmRemove ? (
@@ -339,11 +306,11 @@ export default function Profile() {
                   ? `Your money stays in the wallet, and ${stall.owned.name} keeps paying into it. Your passkey brings it back here any time: choose “I already have Ren”.`
                   : 'Your money stays in the wallet. Your passkey brings it back here, or on any phone, any time: choose “I already have Ren”.'}
             </Txt>
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => setConfirmRemove(false)}
-                style={[styles.small, { backgroundColor: colors.surface }]}
+                style={[styles.small, { backgroundColor: RAISED }]}
               >
                 <Txt weight="semi" size={15}>
                   Keep it
@@ -355,12 +322,9 @@ export default function Profile() {
                   await signOut()
                   router.replace('/welcome')
                 }}
-                style={[
-                  styles.small,
-                  { backgroundColor: colors.danger, borderColor: colors.danger },
-                ]}
+                style={[styles.small, { backgroundColor: colors.danger }]}
               >
-                <Txt weight="semi" size={15} color={colors.white}>
+                <Txt weight="semi" size={15} color={INK}>
                   Remove wallet
                 </Txt>
               </Pressable>
@@ -368,350 +332,320 @@ export default function Profile() {
           </View>
         ) : (
           <Pressable accessibilityRole="button" onPress={() => setConfirmRemove(true)} hitSlop={10}>
-            <Txt weight="semi" size={15} color={colors.danger}>
+            <Txt weight="semi" size={15} color={colors.muted}>
               Remove wallet from this phone
             </Txt>
           </Pressable>
         )}
       </View>
+
+      <CurrencySheet
+        visible={picking}
+        value={profile.currency}
+        onClose={() => setPicking(false)}
+        onPick={(next) => {
+          void Haptics.selectionAsync()
+          void setCurrency(next)
+          setPicking(false)
+        }}
+      />
+
+      <Tray open={tray === 'passkey'} onClose={() => setTray(null)}>
+        <View style={styles.trayHead}>
+          <Txt weight="bold" size={18} style={{ flex: 1 }}>
+            Your passkey
+          </Txt>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+            onPress={() => setTray(null)}
+            style={styles.close}
+          >
+            <Icon name="close" size={16} />
+          </Pressable>
+        </View>
+        <View style={styles.state} accessibilityLiveRegion="polite">
+          <Icon
+            name={session.open ? 'face' : 'lock'}
+            size={24}
+            color={session.open ? RASP : colors.ink}
+          />
+          <Txt
+            weight="bold"
+            size={32}
+            color={session.open ? RASP : colors.ink}
+            style={{ letterSpacing: -1, fontVariant: ['tabular-nums'] }}
+          >
+            {session.open ? `Open for ${clock}` : 'Locked'}
+          </Txt>
+        </View>
+        <Txt size={15} color={colors.muted} style={{ marginTop: 4 }}>
+          {session.open
+            ? `Pays up to ${dollars(session.canApprove)} without Face ID`
+            : 'Face ID opens it when you pay'}
+        </Txt>
+        <View style={styles.rules}>
+          <Rule big={dollars(TAP_LIMIT)} small="a tap" />
+          <Rule big={dollars(SESSION_LIMIT)} small="a session" />
+          <Rule big={`${SESSION_IDLE_MS / 60_000} min`} small="quiet, then it locks" />
+        </View>
+        <Txt size={13} color={colors.muted} style={{ marginTop: 16, lineHeight: 19 }}>
+          iCloud Keychain keeps it, and it opens this wallet on any phone you sign in on.{' '}
+          {vaultAt
+            ? 'Your name and contacts are backed up, sealed by your passkey. Ren can’t read them.'
+            : 'Your name and contacts back up, sealed by your passkey, the next time you change them.'}
+        </Txt>
+        {session.open ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+              endSession()
+              setTray(null)
+            }}
+            style={({ pressed }) => [styles.go, pressed && { transform: [{ scale: 0.98 }] }]}
+          >
+            <Icon name="lock" size={18} color={INK} />
+            <Txt weight="bold" size={16} color={INK}>
+              Lock it now
+            </Txt>
+          </Pressable>
+        ) : null}
+      </Tray>
     </ScrollView>
   )
 }
 
 function Stat({ value, label }: { value: string; label: string }) {
   return (
-    <View style={styles.stat}>
-      <Txt
-        weight="bold"
-        size={20}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        style={{ letterSpacing: -0.5 }}
-      >
+    <Txt size={13} weight="medium" color={inkSoft(0.78)} numberOfLines={1}>
+      <Txt size={13} weight="bold" color={INK}>
         {value}
-      </Txt>
-      <Txt size={12} color={colors.muted}>
-        {label}
-      </Txt>
-    </View>
+      </Txt>{' '}
+      {label}
+    </Txt>
   )
 }
 
-/** Secondary text on teal. */
-const onTeal = '#FFF0F5'
-
-/** Your currency, at today's rate, with where that rate comes from. */
-function MoneyCard({
-  currency,
-  onChange,
+/** A round action under the pass: the disc lights raspberry when it has just done its job. */
+function Action({
+  icon,
+  label,
+  done,
+  onPress,
 }: {
-  currency: DisplayCurrency
-  onChange: (currency: DisplayCurrency) => void
+  icon: IconName
+  label: string
+  done?: boolean
+  onPress: () => void
 }) {
-  const [picking, setPicking] = useState(false)
-  const info = currencyInfo[currency]
-  const rate = info.perUsd.toLocaleString('en-US', {
-    maximumFractionDigits: info.decimals === 0 ? 2 : 4,
-  })
   return (
-    <View style={styles.money}>
-      <View style={styles.moneyTop}>
-        <View style={{ flex: 1 }}>
-          <Txt size={13} color={onTeal}>
-            Your money shows in
-          </Txt>
-          <Txt weight="bold" size={26} color={colors.white} style={{ letterSpacing: -0.6 }}>
-            {info.symbol} {info.name}
-          </Txt>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Change currency"
-          onPress={() => setPicking(true)}
-          style={({ pressed }) => [styles.change, pressed && { opacity: 0.8 }]}
-        >
-          <Txt weight="semi" size={14}>
-            Change
-          </Txt>
-          <Icon name="chevronDown" size={14} />
-        </Pressable>
-      </View>
-      <View style={styles.moneyRule} />
-      {currency === 'USD' ? (
-        <Txt size={14} color={onTeal}>
-          Dollars, just as they are.
-        </Txt>
-      ) : (
-        <View style={styles.rateLine}>
-          <Txt weight="bold" size={19} color={colors.white}>
-            $1 = {info.symbol}
-            {rate}
-          </Txt>
-          <View style={styles.provenance}>
-            <Icon name={ratesLive() ? 'check' : 'info'} size={13} color={onTeal} />
-            <Txt size={12} color={onTeal}>
-              {ratesLive() ? rateLabel() : 'Reference rate'}
-            </Txt>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={styles.action}
+    >
+      {({ pressed }) => (
+        <>
+          <View
+            style={[
+              styles.disc,
+              done && { backgroundColor: RASP },
+              pressed && { transform: [{ scale: 0.94 }] },
+            ]}
+          >
+            <Icon name={icon} size={22} color={done ? INK : colors.ink} />
           </View>
-        </View>
+          <Txt weight="medium" size={12} color={colors.muted}>
+            {label}
+          </Txt>
+        </>
       )}
-      <CurrencySheet
-        visible={picking}
-        value={currency}
-        onClose={() => setPicking(false)}
-        onPick={(next) => {
-          onChange(next)
-          setPicking(false)
-        }}
-      />
-    </View>
+    </Pressable>
   )
 }
 
-const dollars = (base: bigint) => formatUsd(base).replace(/\.00$/, '')
-
-/**
- * How your keys protect you, live: the wallet is a passkey, and after one Face ID a short
- * session can approve small payments without asking again. This shows whether one is open, for
- * how long, how much it can still approve, the rules it keeps, and whether the vault is backed up.
- */
-function KeysCard() {
-  const session = useSessionState()
-  const [backedUp, setBackedUp] = useState<number | null>(null)
-  useEffect(() => {
-    void vaultSavedAt().then(setBackedUp)
-  }, [])
-  const minutes = Math.floor(session.msLeft / 60_000)
-  const seconds = String(Math.floor((session.msLeft % 60_000) / 1000)).padStart(2, '0')
+/** One row of a group: an icon in a disc, the label, its value on the right, a chevron. */
+function Row({
+  icon,
+  label,
+  sub,
+  value,
+  chevron = 'chevron',
+  onPress,
+}: {
+  icon: IconName
+  label: string
+  sub?: string
+  value?: ReactNode
+  chevron?: IconName
+  onPress: () => void
+}) {
   return (
-    <View style={styles.keys}>
-      <View style={styles.keysTop}>
-        <View style={styles.keyIcon}>
-          <Icon name="lock" size={19} color={colors.white} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Txt weight="bold" size={17}>
-            Your wallet is a passkey
-          </Txt>
-          <Txt size={13} color={colors.muted} style={{ lineHeight: 18 }}>
-            iCloud Keychain keeps it, and it opens this wallet on any phone you sign in on.
-          </Txt>
-        </View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}
+    >
+      <View style={styles.rowDisc}>
+        <Icon name={icon} size={17} />
       </View>
-
-      <View
-        style={[styles.session, session.open && styles.sessionOpen]}
-        accessibilityLiveRegion="polite"
-      >
-        <View style={styles.liveDotWrap}>
-          {session.open ? <Ping size={12} color={colors.teal} /> : null}
-          <View
-            style={[styles.liveDot, { backgroundColor: session.open ? colors.teal : colors.muted }]}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Txt weight="semi" size={15}>
-            {session.open ? `Open for ${minutes}:${seconds}` : 'Locked'}
+      <View style={{ flex: 1 }}>
+        <Txt weight="medium" size={16} numberOfLines={1}>
+          {label}
+        </Txt>
+        {sub ? (
+          <Txt size={12} color={colors.muted} numberOfLines={1}>
+            {sub}
           </Txt>
-          <Txt size={13} color={colors.muted}>
-            {session.open
-              ? `Pays up to ${dollars(session.canApprove)} without Face ID`
-              : 'Face ID opens it when you pay'}
-          </Txt>
-        </View>
-        {session.open ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Lock now"
-            onPress={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
-              endSession()
-            }}
-            style={({ pressed }) => [styles.lock, pressed && { opacity: 0.7 }]}
-          >
-            <Icon name="lock" size={14} />
-            <Txt weight="semi" size={13}>
-              Lock
-            </Txt>
-          </Pressable>
         ) : null}
       </View>
+      {value}
+      <Icon name={chevron} size={16} color="#5E5759" />
+    </Pressable>
+  )
+}
 
-      <View style={styles.rules}>
-        {[
-          `${dollars(TAP_LIMIT)} a tap`,
-          `${dollars(SESSION_LIMIT)} a session`,
-          `${SESSION_IDLE_MS / 60_000} quiet minutes`,
-        ].map((rule) => (
-          <View key={rule} style={styles.rule}>
-            <Txt weight="semi" size={12}>
-              {rule}
-            </Txt>
-          </View>
-        ))}
-      </View>
-
-      <View style={styles.backup}>
-        <Icon
-          name={backedUp ? 'check' : 'info'}
-          size={15}
-          color={backedUp ? colors.positive : colors.muted}
-        />
-        <Txt size={13} color={colors.muted} style={{ flex: 1, lineHeight: 18 }}>
-          {backedUp
-            ? 'Your name and contacts are backed up, sealed by your passkey. Ren can’t read them.'
-            : 'Your name and contacts back up, sealed by your passkey, the next time you change them.'}
-        </Txt>
-      </View>
+function Rule({ big, small }: { big: string; small: string }) {
+  return (
+    <View style={styles.rule}>
+      <Txt weight="bold" size={20} style={{ letterSpacing: -0.4 }}>
+        {big}
+      </Txt>
+      <Txt size={12} color={colors.muted} style={{ lineHeight: 16 }}>
+        {small}
+      </Txt>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  cashOut: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18 },
-  pass: { marginTop: 16, borderRadius: 28, backgroundColor: colors.fill },
-  passTop: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 18, paddingBottom: 16 },
-  ring: { borderRadius: 31, borderWidth: 3, borderColor: colors.yellow, padding: 2 },
-  network: {
-    height: 20,
-    paddingHorizontal: 8,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
+  pass: {
+    marginTop: 64,
+    paddingHorizontal: 20,
+    paddingTop: 22,
+    paddingBottom: 18,
+    borderRadius: 32,
+    backgroundColor: RASP,
   },
-  dot: { width: 6, height: 6, borderRadius: 3 },
-  tear: { height: 26, justifyContent: 'center' },
-  notch: {
-    position: 'absolute',
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: colors.paper,
-  },
-  perforation: {
-    marginHorizontal: 22,
-    borderTopWidth: 2,
-    borderColor: 'rgba(255,255,255,0.22)',
-    borderStyle: 'dashed',
-  },
-  passBottom: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 18, paddingTop: 12 },
-  copy: {
-    alignSelf: 'flex-start',
-    height: 32,
-    paddingHorizontal: 12,
-    borderRadius: 16,
-    backgroundColor: colors.surface,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  qr: { padding: 8, borderRadius: 14, backgroundColor: colors.surface },
-  stats: { flexDirection: 'row', gap: 10, marginTop: 12 },
-  stat: {
-    flex: 1,
-    borderRadius: 20,
-    borderWidth: 2,
-    borderColor: colors.line,
-    backgroundColor: colors.surface,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-  },
-  money: {
-    marginTop: 14,
-    borderRadius: 24,
-    borderWidth: 2,
-    borderColor: colors.line,
-    backgroundColor: colors.money,
-    padding: 16,
-  },
-  moneyTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  change: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    height: 36,
-    paddingHorizontal: 14,
-    borderRadius: 18,
-    borderWidth: 2,
-    borderColor: colors.line,
-    backgroundColor: colors.surface,
-  },
-  moneyRule: { height: 2, borderRadius: 1, backgroundColor: colors.tealDeep, marginVertical: 12 },
-  rateLine: {
+  peek: { position: 'absolute', top: -(PEEK / 2) * peekEdge + 1, left: 18 },
+  passTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-    flexWrap: 'wrap',
   },
-  provenance: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  keys: {
-    marginTop: 12,
+  net: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 26,
+    paddingHorizontal: 10,
+    borderRadius: 13,
+    backgroundColor: inkSoft(0.12),
+  },
+  netDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: INK },
+  passMid: { flexDirection: 'row', alignItems: 'flex-end', gap: 14, marginTop: 18 },
+  code: {
+    width: 128,
+    height: 128,
     borderRadius: 24,
-    borderWidth: 2,
-    borderColor: colors.line,
-    backgroundColor: colors.surface,
-    padding: 16,
-  },
-  keysTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  keyIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.fill,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: TILE,
   },
-  session: {
+  stats: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: 16,
+    rowGap: 4,
+    marginTop: 18,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: inkSoft(0.16),
+  },
+  actions: { flexDirection: 'row', justifyContent: 'center', gap: 34, marginTop: 18 },
+  action: { alignItems: 'center', gap: 8 },
+  disc: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: CARD,
+  },
+  // Each row draws the rule under it; the group clips the last one's.
+  group: {
+    marginTop: 14,
+    paddingHorizontal: 16,
+    borderRadius: 24,
+    overflow: 'hidden',
+    backgroundColor: CARD,
+  },
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    marginTop: 14,
-    padding: 12,
-    borderRadius: 18,
-    backgroundColor: colors.sunken,
+    minHeight: 58,
+    marginBottom: -StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(255,255,255,0.1)',
   },
-  sessionOpen: { backgroundColor: '#FFF0F5' },
-  liveDotWrap: { width: 12, height: 12, alignItems: 'center', justifyContent: 'center' },
-  liveDot: { width: 12, height: 12, borderRadius: 6 },
-  lock: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
+  rowDisc: {
+    width: 34,
     height: 34,
-    paddingHorizontal: 12,
     borderRadius: 17,
-    borderWidth: 2,
-    borderColor: colors.line,
-    backgroundColor: colors.surface,
-  },
-  rules: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
-  rule: {
-    height: 28,
-    paddingHorizontal: 10,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: colors.line,
+    alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: RAISED,
   },
-  backup: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 12 },
-  confirm: {
-    alignSelf: 'stretch',
-    borderRadius: 22,
-    borderWidth: 2,
-    borderColor: colors.line,
+  valueRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pill: {
+    height: 28,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    justifyContent: 'center',
+    backgroundColor: RASP,
+  },
+  note: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginTop: 14,
     padding: 16,
-    backgroundColor: colors.surface,
+    borderRadius: 24,
+    backgroundColor: CARD,
   },
+  confirm: { alignSelf: 'stretch', padding: 18, borderRadius: 24, backgroundColor: CARD },
   small: {
     flex: 1,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 2,
-    borderColor: colors.line,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  trayHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  close: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: RAISED,
+  },
+  state: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 22 },
+  rules: { flexDirection: 'row', gap: 6, marginTop: 18 },
+  rule: { flex: 1, gap: 2, padding: 12, borderRadius: 16, backgroundColor: RAISED },
+  go: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 54,
+    marginTop: 18,
+    borderRadius: 27,
+    backgroundColor: RASP,
   },
 })

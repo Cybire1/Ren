@@ -1,9 +1,8 @@
 import * as Haptics from 'expo-haptics'
 import { router, useLocalSearchParams } from 'expo-router'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { Linking, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native'
-import Animated, { Easing, FadeInUp, SlideInDown } from 'react-native-reanimated'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import Animated, { FadeInUp } from 'react-native-reanimated'
 import { chainName, network } from '@/lib/config'
 import type { KeyPaymentView, KeyView } from '@/lib/keys-state'
 import { plainProblem } from '@/lib/problem'
@@ -14,6 +13,7 @@ import { Icon, type IconName } from '@/ui/Icon'
 import { dollars, ended, Snippet, shortAddress } from '@/ui/keys'
 import { Odometer } from '@/ui/Odometer'
 import { Header, PillButton, Screen, Txt } from '@/ui/primitives'
+import { Tray } from '@/ui/Tray'
 import { Face, limitUsd, NOUN, nameOf, ON_RASP, usd } from '@/ui/WhoCanSpend'
 
 /** A step up from the black, for cards on this screen. */
@@ -778,35 +778,6 @@ function PaymentRow({ payment, last }: { payment: KeyPaymentView; last: boolean 
   )
 }
 
-/** A tray over the screen: a floating panel that rises from the bottom, the screen dimmed behind. */
-function Tray({
-  open,
-  onClose,
-  children,
-}: {
-  open: boolean
-  onClose: () => void
-  children: ReactNode
-}) {
-  const insets = useSafeAreaInsets()
-  return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close" style={styles.scrim} onPress={onClose} />
-      <View
-        pointerEvents="box-none"
-        style={[styles.trayWrap, { paddingBottom: Math.max(insets.bottom, 10) }]}
-      >
-        <Animated.View
-          entering={SlideInDown.duration(380).easing(Easing.bezier(0.32, 0.72, 0, 1))}
-          style={styles.tray}
-        >
-          {children}
-        </Animated.View>
-      </View>
-    </Modal>
-  )
-}
-
 /**
  * A new limit: one big number, nudged in fives or picked in one tap, then set on Tempo with Face
  * ID. Only a key that is on can take one; a frozen key is unfrozen first.
@@ -1083,15 +1054,6 @@ const styles = StyleSheet.create({
   struck: { textDecorationLine: 'line-through' },
   status: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, backgroundColor: RAISED },
 
-  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.62)' },
-  trayWrap: { ...StyleSheet.absoluteFillObject, justifyContent: 'flex-end', paddingHorizontal: 10 },
-  tray: {
-    padding: 22,
-    borderRadius: 36,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
-    backgroundColor: CARD,
-  },
   trayHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   close: {
     width: 34,
