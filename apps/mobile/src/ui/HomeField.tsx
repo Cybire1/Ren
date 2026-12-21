@@ -1,33 +1,24 @@
 import * as Haptics from 'expo-haptics'
 import { router } from 'expo-router'
-import { type ReactNode, useState } from 'react'
-import { type LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native'
-import Animated, {
-  Easing,
-  Extrapolation,
-  FadeInDown,
-  interpolate,
-  type SharedValue,
-  useAnimatedStyle,
-  useReducedMotion,
-} from 'react-native-reanimated'
+import { Pressable, StyleSheet, View } from 'react-native'
+import Animated, { Easing, FadeInDown } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg'
-import { isTestnet, onTempo } from '@/lib/config'
+import Svg, { Circle } from 'react-native-svg'
+import { isTestnet } from '@/lib/config'
 import { baseToNumber, type DisplayCurrency, formatLocal, formatUsd } from '@/lib/money'
 import { usePrefs } from '@/lib/prefs'
 import { colors } from '@/lib/theme'
-import { type Entry, isUnnamed } from '@/lib/wallet'
-import { AddBadge, Avatar } from './art'
-import { Glyph, type GlyphName } from './Glyph'
-import { Icon } from './Icon'
+import { type Entry, isUnnamed, useWallet } from '@/lib/wallet'
+import { AddBadge, Avatar, Reni } from './art'
+import { Icon, type IconName } from './Icon'
 import { Breathe } from './motion'
 import { Odometer } from './Odometer'
 import { Txt } from './primitives'
+import { spenders } from './WhoCanSpend'
 
 /**
- * The field's own shades of the raspberry balance colour (`money`): a touch lighter at the top, a
- * touch deeper where the sheet meets it, and a soft raspberry glow behind the amount.
+ * The raspberry field's shades, still used by the screens drawn on a field (ScreenField, Doors): a
+ * touch lighter at the top, a touch deeper where the sheet meets it, and a soft raspberry glow.
  */
 export const TOP = '#8C1244'
 export const DEEP = '#620B2E'
@@ -36,273 +27,171 @@ export const GLOW_EDGE = '#C2185B'
 /** Glass on raspberry: the chips, the bell and the action buttons. */
 export const GLASS = 'rgba(255,255,255,0.14)'
 export const SOFT = 'rgba(255,255,255,0.72)'
-/** How far the black sheet rides up over the field. */
+/** How far a black sheet rides up over a field (ScreenField). */
 export const FIELD_OVERLAP = 34
 
-/** The amount's size: huge while the figures allow, smaller as the balance grows. */
-const amountSize = (figures: number) =>
-  figures <= 3 ? 76 : figures <= 5 ? 64 : figures <= 7 ? 52 : 44
+/** The vault card's ground, a step off the black. */
+const VAULT = colors.surface
+/** The rings of the vault door, centred on Reni (15 points under the card's top, 65 in from its right). */
+const RINGS = [52, 84, 116, 148, 180, 212, 244, 276]
 
-type Action = { label: string; icon: GlyphName; hint: string; go: () => void }
+/** The amount's size: big while the figures allow, smaller as the balance grows so Reni keeps his room. */
+const amountSize = (figures: number) =>
+  figures <= 3 ? 58 : figures === 4 ? 52 : figures === 5 ? 44 : figures <= 7 ? 36 : 30
+
+type Action = { label: string; icon: IconName; hint: string; go: () => void; primary?: boolean }
 
 const actions: Action[] = [
-  { label: 'Add', icon: 'add', hint: 'Add money', go: () => router.push('/add-money') },
+  {
+    label: 'Pay',
+    icon: 'scan',
+    hint: 'Pay: scan a code',
+    go: () => router.push('/scan'),
+    primary: true,
+  },
   { label: 'Send', icon: 'send', hint: 'Send money', go: () => router.push('/send') },
-  { label: 'Request', icon: 'request', hint: 'Request money', go: () => router.push('/request') },
-  // Cash out pays with a Tempo transfer to Ren, so it's on the Tempo build only.
-  onTempo
-    ? {
-        label: 'Cash out',
-        icon: 'bank',
-        hint: 'Cash out to your bank or mobile money',
-        go: () => router.push('/cash-out-world'),
-      }
-    : { label: 'Pay', icon: 'scan', hint: 'Scan a code', go: () => router.push('/scan') },
+  { label: 'Request', icon: 'receive', hint: 'Request money', go: () => router.push('/request') },
+  { label: 'Add money', icon: 'plus', hint: 'Add money', go: () => router.push('/add-money') },
 ]
 
 /**
- * The top of Home: a raspberry field, edge to edge and up under the status bar, holding the
- * balance at full size and the four things you do with it. The rest of Home rides up over it in a
- * black sheet; as you scroll, the field's contents drift up at half speed and fade, so the sheet
- * reads as sliding over them.
+ * The top of Home: the balance on one dark card drawn like a vault door, a small Reni in dusk
+ * rose holding the key at its edge, and how much your keys could still spend today. Under it,
+ * the four things you do with your money as tiles: Pay is the one light tile. "Who can spend"
+ * follows (ui/WhoCanSpend.tsx).
  */
 export function HomeField({
-  name,
-  id,
-  greeting,
   balance,
   currency,
   fresh,
   unread = false,
-  scroll,
 }: {
-  name: string
-  id: string
-  greeting: string
   balance: bigint | null
   currency: DisplayCurrency
-  /** Money in from the last two minutes, shown as a chip under the amount. */
+  /** Money in from the last two minutes, shown on the card for a moment. */
   fresh: Entry | null
-  /** The balance couldn't be read: with none known yet, the field says so instead of waiting. */
+  /** The balance couldn't be read: with none known yet, the card says so instead of waiting. */
   unread?: boolean
-  scroll: SharedValue<number>
 }) {
   const insets = useSafeAreaInsets()
-  const reduced = useReducedMotion()
-  const [size, setSize] = useState({ w: 0, h: 0 })
-  const drift = useAnimatedStyle(() => {
-    const y = scroll.value
-    return {
-      opacity: interpolate(y, [0, 240], [1, 0], Extrapolation.CLAMP),
-      transform: [{ translateY: reduced || y <= 0 ? 0 : y * 0.45 }],
-    }
-  })
-
+  const { hideBalance } = usePrefs()
   return (
-    <View
-      style={[styles.field, { paddingTop: insets.top + 8, paddingBottom: FIELD_OVERLAP + 22 }]}
-      onLayout={(e: LayoutChangeEvent) =>
-        setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })
-      }
-    >
-      {/* Pulling down to refresh shows more raspberry, not black. */}
-      <View style={styles.above} pointerEvents="none" />
-      {size.w > 0 ? (
-        <Svg width={size.w} height={size.h} style={StyleSheet.absoluteFill} pointerEvents="none">
-          <Defs>
-            <LinearGradient id="field" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={TOP} />
-              <Stop offset="0.52" stopColor={colors.money as string} />
-              <Stop offset="1" stopColor={DEEP} />
-            </LinearGradient>
-            <RadialGradient id="glow" cx="50%" cy="40%" rx="70%" ry="42%">
-              <Stop offset="0" stopColor={GLOW} stopOpacity={0.5} />
-              <Stop offset="0.46" stopColor={GLOW_EDGE} stopOpacity={0.26} />
-              <Stop offset="1" stopColor={GLOW_EDGE} stopOpacity={0} />
-            </RadialGradient>
-          </Defs>
-          <Rect width={size.w} height={size.h} fill="url(#field)" />
-          <Rect width={size.w} height={size.h} fill="url(#glow)" />
-        </Svg>
-      ) : null}
-
-      <Animated.View style={drift}>
-        <View style={styles.top}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="You"
-            hitSlop={6}
-            onPress={() => router.push('/(tabs)/profile')}
-            style={({ pressed }) => [styles.face, pressed && styles.pressed]}
-          >
-            <Avatar name={name} id={id} size={34} />
-          </Pressable>
-          <Txt weight="bold" size={15} color={colors.white} numberOfLines={1} style={styles.hello}>
-            {greeting}, {name.split(' ')[0]}
-          </Txt>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={fresh ? 'Activity, 1 new' : 'Activity'}
-            hitSlop={6}
-            onPress={() => router.push('/(tabs)/activity')}
-            style={({ pressed }) => [styles.bell, pressed && styles.pressed]}
-          >
-            <Glyph name="bell" size={19} color={colors.white} wash={0.32} />
-            {fresh ? <View style={styles.bellDot} /> : null}
-          </Pressable>
+    <View style={[styles.top, { paddingTop: insets.top + 30 }]}>
+      <View style={styles.vault} accessibilityLabel="Your balance">
+        <View style={styles.rings} pointerEvents="none">
+          <Svg width={600} height={600} viewBox="0 0 600 600" style={styles.ringsArt}>
+            {RINGS.map((r) => (
+              <Circle
+                key={r}
+                cx={300}
+                cy={300}
+                r={r}
+                fill="none"
+                stroke="rgba(255,255,255,0.07)"
+                strokeWidth={1.2}
+              />
+            ))}
+          </Svg>
         </View>
+        <View style={styles.reni} pointerEvents="none">
+          <Reni pose="keyQuiet" size={96} />
+        </View>
+        <Amount balance={balance} currency={currency} unread={unread} />
+        <View style={styles.foot}>
+          {fresh && !hideBalance ? <Landed key={fresh.id} entry={fresh} /> : <Gate />}
+        </View>
+      </View>
 
-        <Amount balance={balance} currency={currency} fresh={fresh} unread={unread} />
-
-        <View style={styles.actions}>
-          {actions.map((a) => (
-            <Pressable
-              key={a.label}
-              accessibilityRole="button"
-              accessibilityLabel={a.hint}
-              onPress={() => {
-                void Haptics.selectionAsync()
-                a.go()
-              }}
-              style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+      <View style={styles.tiles}>
+        {actions.map((a) => (
+          <Pressable
+            key={a.label}
+            accessibilityRole="button"
+            accessibilityLabel={a.hint}
+            onPress={() => {
+              void Haptics.selectionAsync()
+              a.go()
+            }}
+            style={({ pressed }) => [
+              styles.tile,
+              a.primary && styles.tilePay,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Icon name={a.icon} size={24} color={a.primary ? colors.dark : colors.ink} />
+            <Txt
+              weight={a.primary ? 'bold' : 'semi'}
+              size={13}
+              color={a.primary ? colors.dark : colors.ink}
+              numberOfLines={1}
             >
-              <View style={styles.orb}>
-                <Glyph name={a.icon} size={27} color={colors.white} wash={0.36} strokeWidth={2.1} />
-              </View>
-              <Txt weight="semi" size={13} color={colors.white}>
-                {a.label}
-              </Txt>
-            </Pressable>
-          ))}
-        </View>
-      </Animated.View>
+              {a.label}
+            </Txt>
+          </Pressable>
+        ))}
+      </View>
     </View>
   )
 }
 
-/** "Available", the amount, and what just landed (or what the dollars are). */
-function Amount({
-  balance,
-  currency,
-  fresh,
-  unread,
-}: {
-  balance: bigint | null
-  currency: DisplayCurrency
-  fresh: Entry | null
-  unread: boolean
-}) {
-  const { hideBalance, setHideBalance } = usePrefs()
-  const usd = balance === null ? null : formatUsd(balance)
-  const point = usd ? usd.lastIndexOf('.') : -1
-  const whole = usd === null ? null : usd.slice(1, point)
-  const cents = usd === null ? '' : usd.slice(point)
-  const size = amountSize(whole?.length ?? 1)
-  const small = Math.round(size * 0.45)
-  const local =
-    balance !== null && currency !== 'USD' ? formatLocal(baseToNumber(balance), currency) : null
+/** "$1,284.50": dollars with thousands marks, for the gate. */
+const dollarsOf = (n: number) => {
+  const [whole, cents] = n.toFixed(2).split('.')
+  return `$${(whole ?? '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${cents}`
+}
 
-  return (
-    <>
+/**
+ * How much could leave today: what every live key has left, added up. Your own passkey isn't in
+ * it: everything else needs your Face ID. Until the passkey opens the keys, one tap shows it.
+ */
+function Gate() {
+  const { keys } = useWallet()
+  if (!keys.available || keys.status === 'unavailable') return null
+  if (keys.status !== 'ready') {
+    const opening = keys.status === 'signing-in'
+    return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={hideBalance ? 'Show balance' : 'Hide balance'}
-        hitSlop={8}
+        disabled={opening}
         onPress={() => {
           void Haptics.selectionAsync()
-          setHideBalance(!hideBalance)
+          keys.signIn().catch(() => undefined)
         }}
-        style={styles.available}
+        style={({ pressed }) => [styles.pill, styles.pillQuiet, pressed && styles.pressed]}
       >
-        <Txt weight="semi" size={14} color={SOFT}>
-          Available
+        <Icon name="face" size={15} color={colors.ink} />
+        <Txt weight="semi" size={13}>
+          {opening ? 'Opening…' : 'See what can leave today'}
         </Txt>
-        <Icon name={hideBalance ? 'eyeOff' : 'eye'} size={16} color={SOFT} />
       </Pressable>
-
-      <View style={[styles.amount, { minHeight: Math.round(76 * 1.16) }]}>
-        {hideBalance ? (
-          <Txt
-            weight="heavy"
-            size={44}
-            exact
-            color={colors.white}
-            accessibilityLabel="Balance hidden"
-            style={{ marginTop: 18, letterSpacing: 2 }}
-          >
-            ••••••
-          </Txt>
-        ) : whole === null ? (
-          <View accessible accessibilityLabel="Balance loading" style={styles.waiting}>
-            {unread ? (
-              <Txt size={14} color={SOFT}>
-                Can’t reach Tempo. Pull to try again.
-              </Txt>
-            ) : (
-              <Breathe style={styles.waitBar} />
-            )}
-          </View>
-        ) : (
-          <>
-            <Txt
-              weight="heavy"
-              size={small}
-              exact
-              color={SOFT}
-              style={{ marginTop: size * 0.16, marginRight: -2 }}
-              importantForAccessibility="no"
-              accessibilityElementsHidden
-            >
-              $
-            </Txt>
-            <Odometer value={whole} size={size} label={`Available, ${usd}`} color={colors.white} />
-            <Txt
-              weight="heavy"
-              size={small}
-              exact
-              color="rgba(255,255,255,0.62)"
-              style={{ marginTop: size * 0.395, marginLeft: -2 }}
-              importantForAccessibility="no"
-              accessibilityElementsHidden
-            >
-              {cents}
-            </Txt>
-          </>
-        )}
+    )
+  }
+  const live = spenders(keys.given)
+  if (live.length === 0)
+    return (
+      <View style={styles.pill}>
+        <Icon name="lock" size={14} color={colors.dark} strokeWidth={2.2} />
+        <Txt weight="semi" size={13} color={colors.dark}>
+          Nothing leaves without you
+        </Txt>
       </View>
-
-      <View style={styles.chips}>
-        {fresh ? (
-          <Arrival key={fresh.id} entry={fresh} />
-        ) : (
-          <>
-            {local ? (
-              <Chip>
-                <Txt weight="bold" size={13} color={colors.white}>
-                  {hideBalance ? '≈ ••••' : `≈ ${local}`}
-                </Txt>
-              </Chip>
-            ) : null}
-            {isTestnet ? (
-              <Chip>
-                <Txt weight="bold" size={13} color={colors.white}>
-                  Test dollars
-                </Txt>
-              </Chip>
-            ) : null}
-          </>
-        )}
-      </View>
-    </>
+    )
+  const total = live.reduce((sum, k) => sum + Number(k.remaining ?? 0), 0)
+  return (
+    <View style={styles.pill} accessible accessibilityLabel={`${dollarsOf(total)} can leave today`}>
+      <Icon name="lock" size={14} color={colors.dark} strokeWidth={2.2} />
+      <Txt weight="medium" size={13} color={colors.dark}>
+        <Txt weight="heavy" size={13} color={colors.dark}>
+          {dollarsOf(total)}
+        </Txt>{' '}
+        can leave today
+      </Txt>
+    </View>
   )
 }
 
-function Chip({ children, lead }: { children: ReactNode; lead?: boolean }) {
-  return <View style={[styles.chip, lead && styles.chipLead]}>{children}</View>
-}
-
-/** Money that has just landed drops into its chip: "+$40.00 from Tunde, just now". */
-function Arrival({ entry }: { entry: Entry }) {
+/** Money that has just landed drops in where the gate sits: "+$40.00 from Tunde, just now". */
+function Landed({ entry }: { entry: Entry }) {
   const amount = formatUsd(BigInt(entry.amount), { sign: true })
   const rest =
     entry.kind === 'added'
@@ -313,95 +202,168 @@ function Arrival({ entry }: { entry: Entry }) {
       entering={FadeInDown.delay(900)
         .duration(520)
         .easing(Easing.bezier(0.23, 1, 0.32, 1))}
+      style={[styles.pill, styles.pillQuiet, styles.pillLanded]}
     >
-      <Chip lead>
-        {entry.kind === 'added' ? (
-          <AddBadge size={22} />
-        ) : (
-          <Avatar name={entry.name} id={entry.address} size={22} />
-        )}
-        <Txt size={13} weight="semi" color="rgba(255,255,255,0.84)" numberOfLines={1}>
-          <Txt weight="heavy" size={13} color={colors.white}>
-            {amount}
-          </Txt>{' '}
-          {rest}
-        </Txt>
-      </Chip>
+      {entry.kind === 'added' ? (
+        <AddBadge size={22} />
+      ) : (
+        <Avatar name={entry.name} id={entry.address} size={22} />
+      )}
+      <Txt size={13} weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>
+        <Txt weight="heavy" size={13}>
+          {amount}
+        </Txt>{' '}
+        {rest}
+      </Txt>
     </Animated.View>
   )
 }
 
+/** "Balance" (tap to hide it), then the amount. */
+function Amount({
+  balance,
+  currency,
+  unread,
+}: {
+  balance: bigint | null
+  currency: DisplayCurrency
+  unread: boolean
+}) {
+  const { hideBalance, setHideBalance } = usePrefs()
+  const usd = balance === null ? null : formatUsd(balance)
+  const point = usd ? usd.lastIndexOf('.') : -1
+  const whole = usd === null ? null : usd.slice(1, point)
+  const cents = usd === null ? '' : usd.slice(point)
+  const size = amountSize(whole?.replace(/\D/g, '').length ?? 1)
+  const line = Math.round(size * 1.16)
+  const small = Math.round(size * 0.46)
+  const local =
+    balance !== null && currency !== 'USD' ? formatLocal(baseToNumber(balance), currency) : null
+
+  return (
+    <>
+      <View style={styles.label}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={hideBalance ? 'Show balance' : 'Hide balance'}
+          hitSlop={8}
+          onPress={() => {
+            void Haptics.selectionAsync()
+            setHideBalance(!hideBalance)
+          }}
+          style={styles.eye}
+        >
+          <Txt weight="medium" size={13} color={colors.muted}>
+            Balance
+          </Txt>
+          <Icon name={hideBalance ? 'eyeOff' : 'eye'} size={15} color={colors.muted} />
+        </Pressable>
+        {local ? (
+          <Txt weight="medium" size={13} color={colors.muted}>
+            ≈ {hideBalance ? '••••' : local}
+          </Txt>
+        ) : null}
+        {isTestnet ? (
+          <Txt weight="medium" size={13} color={colors.muted}>
+            Test dollars
+          </Txt>
+        ) : null}
+      </View>
+
+      <View style={[styles.amount, { minHeight: line }]}>
+        {hideBalance ? (
+          <Txt
+            weight="heavy"
+            size={36}
+            exact
+            accessibilityLabel="Balance hidden"
+            style={{ letterSpacing: 4 }}
+          >
+            ••••••
+          </Txt>
+        ) : whole === null ? (
+          <View accessible accessibilityLabel="Balance loading" style={styles.waiting}>
+            {unread ? (
+              <Txt size={14} weight="medium" color={colors.muted} style={{ maxWidth: 200 }}>
+                Can’t reach Tempo. Pull to try again.
+              </Txt>
+            ) : (
+              <Breathe style={styles.waitBar} />
+            )}
+          </View>
+        ) : (
+          <>
+            <Txt
+              weight="heavy"
+              size={size}
+              exact
+              style={{ lineHeight: line, height: line, marginRight: size * 0.01 }}
+              importantForAccessibility="no"
+              accessibilityElementsHidden
+            >
+              $
+            </Txt>
+            <Odometer value={whole} size={size} label={`Balance, ${usd}`} color={colors.ink} />
+            <Txt
+              weight="heavy"
+              size={small}
+              exact
+              color={colors.muted}
+              style={{ marginTop: Math.round(size * 0.395), marginLeft: Math.round(size * 0.02) }}
+              importantForAccessibility="no"
+              accessibilityElementsHidden
+            >
+              {cents}
+            </Txt>
+          </>
+        )}
+      </View>
+    </>
+  )
+}
+
 const styles = StyleSheet.create({
-  field: { backgroundColor: colors.money, paddingHorizontal: 20, overflow: 'visible' },
-  above: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: -1200,
-    height: 1200,
-    backgroundColor: TOP,
+  top: { paddingHorizontal: 20, gap: 14 },
+  vault: {
+    minHeight: 156,
+    paddingTop: 20,
+    paddingHorizontal: 22,
+    paddingBottom: 18,
+    borderRadius: 32,
+    backgroundColor: VAULT,
   },
-  top: { flexDirection: 'row', alignItems: 'center', height: 36 },
-  face: { width: 34, height: 34, borderRadius: 17, overflow: 'hidden' },
-  hello: { flex: 1, textAlign: 'center', marginHorizontal: 10, letterSpacing: -0.1 },
-  bell: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: GLASS,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  bellDot: {
-    position: 'absolute',
-    top: 8,
-    right: 9,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.yellow,
-  },
-  pressed: { transform: [{ scale: 0.94 }], opacity: 0.85 },
-  available: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 30,
-  },
-  amount: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-    marginTop: 2,
-  },
-  waiting: { height: 88, justifyContent: 'center', alignItems: 'center' },
-  waitBar: { width: 150, height: 44, borderRadius: 14, backgroundColor: GLASS },
-  chips: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 10,
-    minHeight: 30,
-  },
-  chip: {
-    height: 30,
+  rings: { ...StyleSheet.absoluteFillObject, borderRadius: 32, overflow: 'hidden' },
+  ringsArt: { position: 'absolute', top: -285, right: -235 },
+  reni: { position: 'absolute', top: -33, right: 17 },
+  label: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  eye: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  amount: { flexDirection: 'row', alignItems: 'flex-start', marginTop: 6 },
+  waiting: { height: 60, justifyContent: 'center' },
+  waitBar: { width: 144, height: 44, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.08)' },
+  foot: { flexDirection: 'row', marginTop: 'auto', paddingTop: 14 },
+  pill: {
+    height: 34,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    paddingHorizontal: 12,
-    borderRadius: 15,
-    backgroundColor: GLASS,
+    paddingLeft: 11,
+    paddingRight: 14,
+    borderRadius: 17,
+    backgroundColor: colors.coral,
   },
-  chipLead: { paddingLeft: 4 },
-  actions: { flexDirection: 'row', marginTop: 24 },
-  action: { flex: 1, alignItems: 'center', gap: 8 },
-  orb: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: GLASS,
+  pillQuiet: { backgroundColor: 'rgba(255,255,255,0.08)' },
+  pillLanded: { paddingLeft: 6, maxWidth: '100%' },
+  tiles: { flexDirection: 'row', gap: 8 },
+  tile: {
+    flex: 1,
+    height: 76,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 4,
+    borderRadius: 24,
+    backgroundColor: VAULT,
   },
+  tilePay: { backgroundColor: colors.ink },
+  pressed: { transform: [{ scale: 0.96 }], opacity: 0.9 },
 })

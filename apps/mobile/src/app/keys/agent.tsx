@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics'
-import { router } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
 import { KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from 'react-native'
 import { type Address, getAddress, isAddress } from 'viem'
@@ -25,7 +25,9 @@ export default function NewAgentScreen() {
   const { keys } = useWallet()
   const [step, setStep] = useState<Step>('setup')
   const [label, setLabel] = useState('')
-  const [limit, setLimit] = useState('20')
+  // Home's agent card can hand over the daily limit picked there.
+  const picked = useLocalSearchParams<{ limit?: string }>().limit
+  const [limit, setLimit] = useState(() => (picked && amountOk(picked) ? picked : '20'))
   const [period, setPeriod] = useState<'day' | 'week'>('day')
   const [perPayment, setPerPayment] = useState('5')
   const [approveAbove, setApproveAbove] = useState('1')

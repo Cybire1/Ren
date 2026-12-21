@@ -6,7 +6,7 @@ import { type ColorValue, Pressable, StyleSheet, TextInput, View } from 'react-n
 import type { KeyPaymentView, KeyView } from '@/lib/keys-state'
 import { colors, fonts } from '@/lib/theme'
 import { useWallet } from '@/lib/wallet'
-import { Avatar, Reni } from './art'
+import { Avatar } from './art'
 import { Glyph } from './Glyph'
 import { Icon, type IconName } from './Icon'
 import { PillButton, Sticker, Txt } from './primitives'
@@ -480,12 +480,7 @@ export function Snippet({ text, strong }: { text: string; strong?: boolean }) {
   const [copied, setCopied] = useState(false)
   return (
     <View style={styles.snippet}>
-      <Txt
-        size={strong ? 14 : 12}
-        color={strong ? colors.white : colors.tealSoft}
-        style={styles.mono}
-        selectable
-      >
+      <Txt size={strong ? 14 : 12} color={colors.ink} style={styles.mono} selectable>
         {text}
       </Txt>
       <Pressable
@@ -651,117 +646,3 @@ export function AllowanceCards() {
 
 /** "$20 a day", "$12.50 a week": a key's limit, without cents when it has none. */
 const plain = (value: string) => dollars(value).replace(/\.00$/, '')
-
-/**
- * Keys on Home, further down: each key that can spend from this wallet, with what it has left
- * this day or week. A payment an agent is waiting on shows higher up, as KeysCard.
- */
-export function WhoCanSpend() {
-  const { keys } = useWallet()
-  if (!keys.available) return null
-  const live = keys.given.filter((k) => k.status === 'active' && !ended(k))
-  // With no keys yet, the Keys tile at the top of Home says so.
-  if (live.length === 0) return null
-  const shown = live.slice(0, 2)
-  const more = live.length - shown.length
-  return (
-    <Sticker
-      onPress={() => router.push('/keys')}
-      fill={colors.card}
-      radius={24}
-      style={{ marginTop: 28 }}
-      accessibilityLabel={`Who can spend. ${live.length} ${live.length === 1 ? 'key' : 'keys'}`}
-    >
-      <View style={home.keys}>
-        <View style={home.reni} pointerEvents="none">
-          <Reni pose="key" size={74} />
-        </View>
-        <Txt weight="bold" size={13} color={colors.muted}>
-          Keys
-        </Txt>
-        <Txt weight="heavy" size={20} style={home.title}>
-          Who can spend
-        </Txt>
-        {shown.map((k, i) => (
-          <HomeKey key={k.id} k={k} first={i === 0} />
-        ))}
-        {more > 0 ? (
-          <Txt weight="bold" size={13} color={colors.teal} style={home.more}>
-            {more} more
-          </Txt>
-        ) : null}
-      </View>
-    </Sticker>
-  )
-}
-
-function HomeKey({ k, first }: { k: KeyView; first: boolean }) {
-  const left = k.remaining !== null
-  return (
-    <View style={[home.key, !first && home.rule]}>
-      <View style={home.line}>
-        {k.kind === 'allowance' && k.holder ? (
-          <Avatar name={k.holder_name ?? k.label} id={k.holder} size={40} />
-        ) : (
-          <View style={home.disc}>
-            {k.kind === 'agent' || k.kind === 'card' ? (
-              <Glyph name={k.kind} size={21} color={colors.teal} wash={0.3} />
-            ) : (
-              <Icon name={KIND[k.kind].icon} size={18} color={colors.teal} />
-            )}
-          </View>
-        )}
-        <View style={{ flex: 1 }}>
-          <Txt weight="bold" size={15} numberOfLines={1}>
-            {k.label}
-          </Txt>
-          <Txt size={13} color={colors.muted}>
-            {plain(k.limit)} a {k.period}
-          </Txt>
-        </View>
-        {left ? (
-          <View style={{ alignItems: 'flex-end' }}>
-            <Txt weight="bold" size={15}>
-              {dollars(k.remaining)}
-            </Txt>
-            <Txt size={13} color={colors.muted}>
-              {k.period === 'week' ? 'left this week' : 'left today'}
-            </Txt>
-          </View>
-        ) : null}
-      </View>
-      {left ? (
-        <View style={home.track}>
-          <View style={[home.fill, { width: `${Math.round(meter(k) * 100)}%` }]} />
-        </View>
-      ) : null}
-    </View>
-  )
-}
-
-const home = StyleSheet.create({
-  keys: { paddingTop: 18, paddingHorizontal: 16, paddingBottom: 8 },
-  reni: { position: 'absolute', right: 8, top: -4 },
-  title: { letterSpacing: -0.4, marginTop: 2, marginBottom: 6 },
-  more: { marginBottom: 12 },
-  key: { paddingTop: 12, paddingBottom: 14 },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.rule },
-  line: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  disc: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.tealSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  track: {
-    height: 4,
-    marginTop: 10,
-    marginLeft: 52,
-    borderRadius: 2,
-    backgroundColor: colors.raised,
-    overflow: 'hidden',
-  },
-  fill: { height: 4, borderRadius: 2, backgroundColor: colors.teal },
-})

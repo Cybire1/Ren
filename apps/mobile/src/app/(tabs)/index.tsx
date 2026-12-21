@@ -9,7 +9,6 @@ import {
   View,
   type ViewStyle,
 } from 'react-native'
-import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { getSummary } from '@/lib/api'
 import { chainName, isTestnet, onTempo, settlementToken } from '@/lib/config'
@@ -24,34 +23,30 @@ import { dockClearance } from '@/ui/Dock'
 import { type Door, DoorGrid } from '@/ui/Doors'
 import { EntryRow } from '@/ui/EntryRow'
 import { Glyph } from '@/ui/Glyph'
-import { FIELD_OVERLAP, HomeField } from '@/ui/HomeField'
+import { HomeField } from '@/ui/HomeField'
 import { Icon } from '@/ui/Icon'
-import { AllowanceCards, ended, KeysCard, WhoCanSpend } from '@/ui/keys'
+import { AllowanceCards } from '@/ui/keys'
 import { MoneyTiles } from '@/ui/Money'
 import { OtherDollarsCard } from '@/ui/OtherDollars'
 import { Sticker, Txt } from '@/ui/primitives'
 import { dollars } from '@/ui/StallParts'
+import { WhoCanSpend } from '@/ui/WhoCanSpend'
 
 /** How long money counts as just landed: long enough to notice it on the way back to Home. */
 const FRESH_MS = 120_000
 
 /**
- * Home leads with your money. The balance sits huge in a raspberry field with the four things you
- * do with it (Add, Send, Request, Cash out); Pay is the round button in the dock, one tap from
- * anywhere. Everything else rides up over the field in a black sheet, starting with four tiles
- * for the rest of the wallet (keys, private, shop, travel) so none of it waits below the fold,
- * then what just happened and the people you pay. A brand-new wallet gets the same field at an
- * honest $0.00, with three things to try above the tiles.
+ * Home leads with your money and who can spend it. The balance sits on a dark vault card with Reni
+ * holding the key and what your keys could still spend today; under it Pay, Send, Request and Add
+ * money as tiles. Then who can spend, as a stack of cards (ui/WhoCanSpend.tsx), the rest of the
+ * wallet (private, shop, travel), what just happened and the people you pay. A brand-new wallet
+ * gets the same card at an honest $0.00, with three things to try first.
  */
 export default function Home() {
-  const { profile, balance, balanceUnread, activity, keys, refresh } = useWallet()
+  const { profile, balance, balanceUnread, activity, refresh } = useWallet()
   const insets = useSafeAreaInsets()
   const [refreshing, setRefreshing] = useState(false)
   const fresh = useFresh(activity)
-  const scroll = useSharedValue(0)
-  const onScroll = useAnimatedScrollHandler((e) => {
-    scroll.value = e.contentOffset.y
-  })
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true)
@@ -63,33 +58,26 @@ export default function Home() {
   const firstRun = balance === 0n && activity.length === 0
 
   return (
-    <Animated.ScrollView
+    <ScrollView
       style={{ flex: 1, backgroundColor: colors.paper }}
       contentContainerStyle={{ paddingBottom: dockClearance + insets.bottom }}
-      onScroll={onScroll}
-      scrollEventThrottle={16}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.white} />
       }
     >
       <HomeField
-        name={profile.name}
-        id={profile.address}
-        greeting={firstRun ? 'Welcome to Ren' : greeting()}
         balance={balance}
         unread={balanceUnread}
         currency={profile.currency}
         fresh={fresh}
-        scroll={scroll}
       />
 
       <View style={styles.sheet}>
-        <View style={styles.grab} />
-
         {firstRun ? (
           <>
             <FirstSteps />
-            <Doors style={{ marginTop: 12 }} />
+            <WhoCanSpend style={{ marginTop: 28 }} />
+            <Doors style={{ marginTop: 16 }} />
             {/* Cash out and the dollar card both pay with a Tempo transfer to Ren. */}
             {onTempo ? <MoneyTiles /> : null}
             {/* Dollars someone sent privately are here even when the balance is empty. */}
@@ -99,9 +87,9 @@ export default function Home() {
         ) : (
           <>
             {balance === 0n ? <AddNotice /> : null}
-            {/* A payment an agent is waiting on needs an answer, so it goes first. */}
-            {keys.available && keys.approvals.length > 0 ? <KeysCard /> : null}
-            <Doors style={balance === 0n ? { marginTop: 12 } : undefined} />
+            {/* A payment an agent is waiting on shows at the top of this, so it's answered first. */}
+            <WhoCanSpend style={balance === 0n ? { marginTop: 28 } : undefined} />
+            <Doors style={{ marginTop: 16 }} />
 
             <View style={[styles.head, { marginTop: 28 }]}>
               <Txt weight="heavy" size={21} style={styles.title}>
@@ -138,20 +126,11 @@ export default function Home() {
 
             <OtherDollarsCard />
             <AllowanceCards />
-            <WhoCanSpend />
           </>
         )}
       </View>
-    </Animated.ScrollView>
+    </ScrollView>
   )
-}
-
-/** Good morning, afternoon or evening, by the phone's clock. */
-function greeting(now = new Date()) {
-  const hour = now.getHours()
-  if (hour >= 5 && hour < 12) return 'Good morning'
-  if (hour >= 12 && hour < 18) return 'Good afternoon'
-  return 'Good evening'
 }
 
 /**
@@ -470,30 +449,12 @@ function useShop() {
 }
 
 /**
- * The rest of the wallet, on the first screen rather than below it: who can spend, the private
- * balance, the shop and travel. Each tile shows where it stands now, not only its name.
+ * The rest of the wallet, under who can spend: the private balance, the shop and travel. Each tile
+ * shows where it stands now, not only its name.
  */
 function Doors({ style }: { style?: StyleProp<ViewStyle> }) {
-  const { keys, privacy } = useWallet()
+  const { privacy } = useWallet()
   const shop = useShop()
-
-  const live = keys.given.filter((k) => k.status === 'active' && !ended(k)).length
-  const asks = keys.approvals.length
-  const keyDoor: Door = {
-    kind: 'keys',
-    label: 'Keys',
-    value:
-      asks > 0
-        ? `${asks} to approve`
-        : live > 0
-          ? `${live} can spend`
-          : keys.status === 'ready'
-            ? 'Only you'
-            : 'Who can spend',
-    line: 'Agents and people',
-    ask: asks,
-    go: () => router.push('/keys'),
-  }
 
   const shown = privacy.status === 'ready' && privacy.balance !== null
   const privateDoor: Door = privacy.zone
@@ -519,7 +480,6 @@ function Doors({ style }: { style?: StyleProp<ViewStyle> }) {
       }
 
   const doors: Door[] = [
-    ...(keys.available ? [keyDoor] : []),
     privateDoor,
     { kind: 'shop', label: shop.label, value: shop.title, line: shop.line, go: shop.go },
     {
@@ -535,22 +495,7 @@ function Doors({ style }: { style?: StyleProp<ViewStyle> }) {
 }
 
 const styles = StyleSheet.create({
-  sheet: {
-    marginTop: -FIELD_OVERLAP,
-    paddingTop: 10,
-    paddingHorizontal: 20,
-    backgroundColor: colors.paper,
-    borderTopLeftRadius: 30,
-    borderTopRightRadius: 30,
-  },
-  grab: {
-    alignSelf: 'center',
-    width: 36,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: colors.edge,
-    marginBottom: 14,
-  },
+  sheet: { paddingTop: 30, paddingHorizontal: 20 },
   head: {
     flexDirection: 'row',
     justifyContent: 'space-between',
