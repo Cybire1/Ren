@@ -20,6 +20,8 @@ const art = {
     cheer: require('../../assets/art/reni-cheer.png'),
     catch: require('../../assets/art/reni-catch.png'),
     key: require('../../assets/art/reni-key.png'),
+    /** Dusk rose, a step back from the raspberry around him: Home's vault card. */
+    keyQuiet: require('../../assets/art/reni-key-quiet.png'),
     sleep: require('../../assets/art/reni-sleep.png'),
     ride: require('../../assets/art/reni-ride.png'),
     oops: require('../../assets/art/reni-oops.png'),
@@ -82,6 +84,7 @@ const FEET: Record<ReniPose, number> = {
   cheer: 934,
   catch: 897,
   key: 984,
+  keyQuiet: 984,
   sleep: 790,
   ride: 806,
   oops: 961,

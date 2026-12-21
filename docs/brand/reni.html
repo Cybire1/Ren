@@ -1,0 +1,154 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  body { margin: 0; background: transparent; }
+  .pose { display: block; }
+</style>
+</head>
+<body>
+<div id="out"></div>
+<script>
+// Reni, "Gummy": a soft raspberry drop with an ink face, no outline around it. Drawn on a 240-unit
+// grid, exported at 1024. Lines that must show on black carry a raspberry or pink core.
+// `?quiet` draws him in dusk rose, a step back from the raspberry around him (Home's vault card,
+// where the raspberry belongs to what can leave today). reni-export.cjs saves it as reni-key-quiet.
+const QUIET = new URLSearchParams(location.search).has('quiet')
+const RASP = QUIET ? '#9c6472' : '#ff6f8c', INK = '#1a0710', PINK = QUIET ? '#c2919d' : '#ffc2ce'
+const DEEP = QUIET ? '#6e3f4b' : '#c93a5c', WHITE = QUIET ? '#eeecea' : '#ffffff'
+const SW = 7
+
+function arm(ox, oy, side, deg, len, bend = 6) {
+  const a = (deg * Math.PI) / 180
+  const ex = ox + side * len * Math.cos(a)
+  const ey = oy - len * Math.sin(a)
+  const mx = ox + side * len * 0.55 * Math.cos(a) + side * bend
+  const my = oy - len * 0.55 * Math.sin(a) + bend * 0.7
+  return {
+    d: `<path d="M${ox} ${oy} Q${mx} ${my} ${ex} ${ey}" fill="none" stroke="${INK}" stroke-width="13" stroke-linecap="round"/>
+      <path d="M${ox} ${oy} Q${mx} ${my} ${ex} ${ey}" fill="none" stroke="${RASP}" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="${ex}" cy="${ey}" r="10.5" fill="${RASP}" stroke="${INK}" stroke-width="6"/>`,
+    ex,
+    ey,
+  }
+}
+
+function key(x, y, rot) {
+  return `<g transform="translate(${x} ${y}) rotate(${rot})">
+    <path d="M0 -14 L0 -54 M0 -42 L11 -42 M0 -31 L9 -31" stroke="${INK}" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <path d="M0 -14 L0 -54 M0 -42 L11 -42 M0 -31 L9 -31" stroke="${WHITE}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <circle cx="0" cy="0" r="14" fill="${WHITE}" stroke="${INK}" stroke-width="6.5"/>
+    <circle cx="0" cy="0" r="4.5" fill="${INK}"/>
+  </g>`
+}
+
+function eyes(type, y = 120) {
+  const xs = [100, 140]
+  switch (type) {
+    case 'happy':
+      return xs.map((x) => `<path d="M${x - 10} ${y + 4} Q${x} ${y - 12} ${x + 10} ${y + 4}" fill="none" stroke="${INK}" stroke-width="6.5" stroke-linecap="round"/>`).join('')
+    case 'closed':
+      return xs.map((x) => `<path d="M${x - 10} ${y} Q${x} ${y + 9} ${x + 10} ${y}" fill="none" stroke="${INK}" stroke-width="6" stroke-linecap="round"/>`).join('')
+    case 'worried':
+      return (
+        xs.map((x) => `<ellipse cx="${x}" cy="${y + 2}" rx="7.5" ry="10" fill="${INK}"/><circle cx="${x + 2.5}" cy="${y - 2}" r="2.6" fill="${WHITE}"/>`).join('') +
+        `<path d="M88 ${y - 12} L108 ${y - 19} M152 ${y - 12} L132 ${y - 19}" stroke="${INK}" stroke-width="5.5" stroke-linecap="round"/>`
+      )
+    default:
+      return xs.map((x) => `<ellipse cx="${x}" cy="${y}" rx="8" ry="11" fill="${INK}"/><circle cx="${x + 3}" cy="${y - 4.5}" r="2.8" fill="${WHITE}"/>`).join('')
+  }
+}
+
+function mouth(type, y = 144) {
+  const x = 120
+  switch (type) {
+    case 'open':
+      return `<path d="M${x - 15} ${y - 3} Q${x} ${y + 24} ${x + 15} ${y - 3} Z" fill="${INK}" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M${x - 8} ${y + 9} Q${x} ${y + 4} ${x + 8} ${y + 9} Q${x} ${y + 16} ${x - 8} ${y + 9}" fill="${DEEP}"/>`
+    case 'o':
+      return `<ellipse cx="${x}" cy="${y + 3}" rx="5.5" ry="7" fill="${INK}"/>`
+    case 'wobble':
+      return `<path d="M${x - 13} ${y + 3} q4.3 -6 8.6 0 t8.6 0 t8.6 0" fill="none" stroke="${INK}" stroke-width="5.5" stroke-linecap="round"/>`
+    default:
+      return `<path d="M${x - 11} ${y} Q${x} ${y + 13} ${x + 11} ${y}" fill="none" stroke="${INK}" stroke-width="6.5" stroke-linecap="round"/>`
+  }
+}
+
+const BODY = `<path d="M120 34 C178 34 202 82 202 136 C202 192 170 218 120 218 C70 218 38 192 38 136 C38 82 62 34 120 34 Z" fill="${RASP}" stroke="${INK}" stroke-width="${SW}"/>
+  <path d="M120 34 C116 22 124 13 137 11" fill="none" stroke="${INK}" stroke-width="13" stroke-linecap="round"/>
+  <path d="M120 34 C116 22 124 13 137 11" fill="none" stroke="${RASP}" stroke-width="6" stroke-linecap="round"/>`
+const CHEEKS = `<ellipse cx="79" cy="142" rx="13" ry="8" fill="${PINK}"/><ellipse cx="161" cy="142" rx="13" ry="8" fill="${PINK}"/>`
+const FEET = `<ellipse cx="100" cy="223" rx="17" ry="9" fill="${RASP}" stroke="${INK}" stroke-width="6"/><ellipse cx="140" cy="223" rx="17" ry="9" fill="${RASP}" stroke="${INK}" stroke-width="6"/>`
+
+function reni({ l, r, eye = 'open', mouthType = 'smile', extra = '', front = '', feet = FEET, lLen = 50, rLen = 50 }) {
+  const L = l === null ? null : arm(41, 142, -1, l, lLen)
+  const R = r === null ? null : arm(199, 142, 1, r, rLen)
+  return {
+    L,
+    R,
+    svg: `${extra}${L ? L.d : ''}${R ? R.d : ''}${feet}${BODY}${CHEEKS}${eyes(eye)}${mouth(mouthType)}${front}`,
+  }
+}
+
+function sparkle(x, y, s) {
+  return `<path d="M${x} ${y - s} Q${x + s * 0.18} ${y - s * 0.18} ${x + s} ${y} Q${x + s * 0.18} ${y + s * 0.18} ${x} ${y + s} Q${x - s * 0.18} ${y + s * 0.18} ${x - s} ${y} Q${x - s * 0.18} ${y - s * 0.18} ${x} ${y - s} Z" fill="${PINK}" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/>`
+}
+
+const POSES = {
+  key: () => {
+    const r = reni({ l: -48, r: 64 })
+    return r.svg + key(r.R.ex + 4, r.R.ey - 2, 16)
+  },
+  wave: () => {
+    const r = reni({ l: -50, r: 74, eye: 'happy' })
+    return r.svg + `<path d="M${r.R.ex + 18} ${r.R.ey - 22} q8 8 4 20 M${r.R.ex + 28} ${r.R.ey - 30} q12 12 6 30" fill="none" stroke="${PINK}" stroke-width="5.5" stroke-linecap="round"/>`
+  },
+  cheer: () => {
+    const r = reni({ l: 52, r: 52, eye: 'happy', mouthType: 'open', lLen: 60, rLen: 60 })
+    return r.svg + sparkle(14, 132, 9) + sparkle(228, 120, 11) + sparkle(206, 34, 8)
+  },
+  oops: () => {
+    const r = reni({ l: -68, r: 84, eye: 'worried', mouthType: 'wobble', rLen: 62 })
+    return r.svg + `<path d="M64 66 q-9 14 0 20 q9 -6 0 -20 Z" fill="${WHITE}" stroke="${INK}" stroke-width="5" stroke-linejoin="round"/>`
+  },
+  catch: () => reni({ l: 16, r: 16, mouthType: 'open', lLen: 34, rLen: 34 }).svg,
+  sleep: () => {
+    const feet = `<ellipse cx="86" cy="218" rx="19" ry="10" fill="${RASP}" stroke="${INK}" stroke-width="6"/><ellipse cx="154" cy="218" rx="19" ry="10" fill="${RASP}" stroke="${INK}" stroke-width="6"/>`
+    const r = reni({ l: -80, r: -80, eye: 'closed', mouthType: 'o', feet, lLen: 40, rLen: 40 })
+    return r.svg + `<text x="176" y="58" font-family="Manrope, Arial Black, sans-serif" font-weight="800" font-size="30" fill="${PINK}">z</text><text x="198" y="34" font-family="Manrope, Arial Black, sans-serif" font-weight="800" font-size="22" fill="${PINK}">z</text>`
+  },
+}
+
+/** 1024 x 1024 art from the 240 grid: the drawing sits where the old Reni sat. */
+function square(name) {
+  return `<svg class="pose" id="${name}" width="1024" height="1024" viewBox="-47.5 -60.5 335 335" xmlns="http://www.w3.org/2000/svg">
+    <g>${POSES[name]()}</g></svg>`
+}
+
+/** Peeking over a ledge: 1024 x 512, the top of Reni and two hands on the edge. */
+function peek() {
+  const face = `<clipPath id="above"><rect x="-40" y="-40" width="340" height="170"/></clipPath>
+    <g clip-path="url(#above)" transform="translate(0 -20)">${BODY}${CHEEKS}${eyes('open')}</g>`
+  const ledge = `<rect x="-4" y="110" width="248" height="10" rx="5" fill="${PINK}" stroke="${INK}" stroke-width="4"/>`
+  const hands = `<circle cx="70" cy="110" r="11" fill="${RASP}" stroke="${INK}" stroke-width="6"/><circle cx="170" cy="110" r="11" fill="${RASP}" stroke="${INK}" stroke-width="6"/>`
+  return `<svg class="pose" id="peek" width="1024" height="512" viewBox="-47.5 -45.5 335 167.5" xmlns="http://www.w3.org/2000/svg">
+    <g>${face}${ledge}${hands}</g></svg>`
+}
+
+/** Riding a paper plane. */
+function ride() {
+  const plane = `<path d="M10 176 L232 106 L118 196 Z" fill="${WHITE}" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M118 196 L232 106 L136 226 Z" fill="${PINK}" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M118 196 L232 106" stroke="${INK}" stroke-width="5" stroke-linecap="round"/>`
+  const lines = `<path d="M-2 200 H44 M8 214 H40" stroke="${PINK}" stroke-width="6" stroke-linecap="round"/>`
+  const rider = `<g transform="translate(70 34) scale(0.5)">${reni({ l: 30, r: 58, eye: 'happy', mouthType: 'open', feet: '' }).svg}</g>`
+  return `<svg class="pose" id="ride" width="1024" height="1024" viewBox="-47.5 -60.5 335 335" xmlns="http://www.w3.org/2000/svg">
+    <g>${lines}${rider}${plane}</g></svg>`
+}
+
+document.getElementById('out').innerHTML =
+  ['key', 'wave', 'cheer', 'oops', 'catch', 'sleep'].map(square).join('') + peek() + ride()
+</script>
+</body>
+</html>
