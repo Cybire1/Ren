@@ -40,7 +40,8 @@ import { requireWallet, signInWallet } from '../services/wallet-auth.js'
 /**
  * Keys: everything that can spend a wallet's dollars short of the wallet itself (services/keys.ts).
  *
- * The owner's side signs in once (POST /wallets/:address/keys/sign-in) and then:
+ * The owner's side signs in once (POST /wallets/:address/keys/sign-in) and then (the two GETs also
+ * open with the sign-in's thirty-day view token, which reads and changes nothing):
  *   GET  /wallets/:address/keys                      keys it gave, allowances it received, and what's waiting
  *   POST /wallets/:address/keys/agents               a new agent key, for the device to put on-chain
  *   POST /wallets/:address/keys/allowances           a new allowance invite (a link)
@@ -100,17 +101,23 @@ keyRoutes.post('/wallets/:address/keys/sign-in', async (c) => {
   const body = await bodyOf(c, z.object({ message: z.string().max(1000), signature: hex }))
   const address = c.req.param('address')
   if (!isAddress(address)) throw new KovaError('invalid_request', 'Not a wallet address.')
-  const { token, expiresAt } = await signInWallet({
+  const { token, expiresAt, view } = await signInWallet({
     address: getAddress(address),
     message: body.message,
     signature: body.signature as Hex,
   })
-  return c.json({ object: 'wallet_session', token, expires_at: expiresAt.toISOString() })
+  return c.json({
+    object: 'wallet_session',
+    token,
+    expires_at: expiresAt.toISOString(),
+    view_token: view.token,
+    view_expires_at: view.expiresAt.toISOString(),
+  })
 })
 
 keyRoutes.get('/wallets/:address/keys', async (c) => {
   needKeys()
-  const owner = requireWallet(c, c.req.param('address'))
+  const owner = requireWallet(c, c.req.param('address'), 'read')
   const { given, received } = await keysOf(owner)
   const waiting = await approvalsFor(owner)
   return c.json({
@@ -256,7 +263,7 @@ keyRoutes.post('/wallets/:address/keys/:id/token', async (c) => {
 })
 
 keyRoutes.get('/wallets/:address/keys/:id/payments', async (c) => {
-  const owner = requireWallet(c, c.req.param('address'))
+  const owner = requireWallet(c, c.req.param('address'), 'read')
   const row = await ownedKey(owner, c.req.param('id'))
   const rows = await paymentsOf([row.id])
   return c.json({ object: 'list', data: rows.map((p) => serializePayment(p, row)) })

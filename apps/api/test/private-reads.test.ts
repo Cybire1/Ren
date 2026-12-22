@@ -9,7 +9,7 @@ import { db } from '../src/db.js'
 import { errorHandler } from '../src/errors.js'
 import { payoutRoutes } from '../src/routes/payouts.js'
 import { sharedRoutes } from '../src/routes/shared.js'
-import { signInWallet } from '../src/services/wallet-auth.js'
+import { requireWallet, signInWallet } from '../src/services/wallet-auth.js'
 
 /**
  * A wallet's saved bank accounts, cash-outs and shared wallets are read only with that wallet's
@@ -30,8 +30,8 @@ async function signedIn() {
     nonce: randomBytes(16).toString('hex'),
   })
   const signature = await account.signMessage({ message })
-  const { token } = await signInWallet({ address: account.address, message, signature })
-  return { address: account.address, token }
+  const { token, view } = await signInWallet({ address: account.address, message, signature })
+  return { address: account.address, token, view: view.token, viewEnds: view.expiresAt }
 }
 
 const read = (path: string, token?: string) =>
@@ -79,5 +79,53 @@ describe('a wallet’s own reads', () => {
     const own = await read(`/payouts/${id}`, mia.token)
     expect(own.status).toBe(200)
     expect(await own.json()).toMatchObject({ id, currency: 'KES' })
+  })
+})
+
+describe('the view token from the same sign-in', () => {
+  const bearer = (token: string) => ({ authorization: `Bearer ${token}` })
+  // A route that only reads (who can spend), and one that changes something (freeze a key).
+  const reads = new Hono()
+    .onError(errorHandler)
+    .get('/:address', (c) => c.json({ wallet: requireWallet(c, c.req.param('address'), 'read') }))
+  const changes = new Hono()
+    .onError(errorHandler)
+    .post('/:address', (c) => c.json({ wallet: requireWallet(c, c.req.param('address')) }))
+
+  it('reads its own wallet for thirty days, and nothing more', async () => {
+    const mia = await signedIn()
+    const tobi = await signedIn()
+    expect(mia.viewEnds.getTime() - Date.now()).toBeGreaterThan(29 * 86_400_000)
+
+    const own = await reads.request(`/${mia.address}`, { headers: bearer(mia.view) })
+    expect(own.status).toBe(200)
+    expect(await own.json()).toMatchObject({ wallet: mia.address })
+    expect((await reads.request(`/${mia.address}`, { headers: bearer(tobi.view) })).status).toBe(
+      403,
+    )
+    // It changes nothing, and the other private reads still need the sign-in itself.
+    expect(
+      (await changes.request(`/${mia.address}`, { method: 'POST', headers: bearer(mia.view) }))
+        .status,
+    ).toBe(401)
+    expect((await read(`/wallets/${mia.address}/shared`, mia.view)).status).toBe(401)
+    expect((await read(`/wallets/${mia.address}/payouts`, mia.view)).status).toBe(401)
+  })
+
+  it('can’t be made from the sign-in by renaming it, or the other way round', async () => {
+    const mia = await signedIn()
+    const [, wallet, ends, sig] = mia.token.split('.')
+    const asView = `rv.${wallet}.${ends}.${sig}`
+    expect((await reads.request(`/${mia.address}`, { headers: bearer(asView) })).status).toBe(401)
+    const [, viewWallet, viewEnds, viewSig] = mia.view.split('.')
+    const asSignIn = `rw.${viewWallet}.${viewEnds}.${viewSig}`
+    expect(
+      (await changes.request(`/${mia.address}`, { method: 'POST', headers: bearer(asSignIn) }))
+        .status,
+    ).toBe(401)
+    // The sign-in itself still opens both.
+    expect((await reads.request(`/${mia.address}`, { headers: bearer(mia.token) })).status).toBe(
+      200,
+    )
   })
 })
