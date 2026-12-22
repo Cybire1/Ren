@@ -77,24 +77,29 @@ export default function KeysScreen() {
           <>
             <SheetHead first>Your keys</SheetHead>
             <View style={styles.locked}>
-              <Passkey />
+              {keys.status === 'loading' ? null : <Passkey />}
               <View style={styles.ghosts} importantForAccessibility="no-hide-descendants">
                 <Ghost />
                 <Ghost short />
               </View>
-              <View style={styles.reveal}>
-                <PillButton
-                  label={keys.status === 'signing-in' ? 'Opening…' : 'Show your keys'}
-                  icon="face"
-                  tone="coral"
-                  loading={keys.status === 'signing-in'}
-                  onPress={() => void signIn()}
-                />
-              </View>
+              {/* Reading the list takes no Face ID, so nothing offers it while it loads. */}
+              {keys.status === 'loading' ? null : (
+                <View style={styles.reveal}>
+                  <PillButton
+                    label={keys.status === 'signing-in' ? 'Opening…' : 'Show your keys'}
+                    icon="face"
+                    tone="coral"
+                    loading={keys.status === 'signing-in'}
+                    onPress={() => void signIn()}
+                  />
+                </View>
+              )}
             </View>
-            <Txt size={13} color={colors.muted} style={styles.note}>
-              Face ID signs you in. It moves no money.
-            </Txt>
+            {keys.status === 'loading' ? null : (
+              <Txt size={13} color={colors.muted} style={styles.note}>
+                Face ID signs you in. It moves no money.
+              </Txt>
+            )}
             {problem ? <Txt color={colors.danger}>{problem}</Txt> : null}
           </>
         ) : (

@@ -675,4 +675,30 @@ export function serializePayment(row: KeyPaymentRow, key?: KeyRow) {
   }
 }
 
+/**
+ * Who can spend as anyone may see it, with no sign-in: only what Tempo already shows (each key's
+ * limit, what's left, frozen or not, when it ends, what it paid). Names, holders, rules, keys not
+ * on Tempo yet and payments that never reached it stay behind the wallet's token.
+ */
+export const onTempoYet = (row: Pick<KeyRow, 'keyId' | 'status'>) =>
+  Boolean(row.keyId) && row.status !== 'pending'
+
+export function publicKeyView(key: Awaited<ReturnType<typeof serializeKey>>) {
+  return { ...key, label: null, holder: null, holder_name: null, rules: null }
+}
+
+export function publicPayments(row: KeyRow, payments: KeyPaymentRow[]) {
+  if (!onTempoYet(row)) return []
+  return payments
+    .filter((p) => p.status === 'paid' && p.txHash)
+    .map((p) => ({
+      ...serializePayment(p),
+      key: { id: row.id, kind: row.kind },
+      origin: null,
+      url: null,
+      description: null,
+      reason: null,
+    }))
+}
+
 export { DAY, nowS, WEEK }

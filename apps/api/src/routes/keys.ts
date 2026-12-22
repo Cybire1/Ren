@@ -1,5 +1,5 @@
 import { DAY, parseAmount, WEEK } from '@kova/tempo'
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
 import { type Address, getAddress, type Hex, isAddress, isHex } from 'viem'
 import { z } from 'zod'
 import { KovaError } from '../errors.js'
@@ -26,8 +26,11 @@ import {
   inviteFor,
   keysOf,
   keysReady,
+  onTempoYet,
   ownedKey,
   paymentsOf,
+  publicKeyView,
+  publicPayments,
   replaceAgentToken,
   revokeKey,
   serializeKey,
@@ -126,6 +129,29 @@ keyRoutes.get('/wallets/:address/keys', async (c) => {
     received: await Promise.all(received.map((row) => serializeKey(row))),
     approvals: waiting.map(({ payment, key }) => serializePayment(payment, key)),
   })
+})
+
+/** Who can spend, with no sign-in, so Home shows it without Face ID or a passkey (publicKeyView). */
+const lookedUp = (c: Context) => {
+  needKeys()
+  limit(`keys-look:${ip(c)}`, 120, 60_000, 'Too many looks. Wait a minute.')
+  const address = c.req.param('address')
+  if (!address || !isAddress(address)) throw new KovaError('invalid_request', 'Not a wallet.')
+  return getAddress(address)
+}
+
+keyRoutes.get('/wallets/:address/keys/public', async (c) => {
+  const owner = lookedUp(c)
+  const { given } = await keysOf(owner)
+  const keys = await Promise.all(given.filter(onTempoYet).map((row) => serializeKey(row)))
+  return c.json({ object: 'keys', given: keys.map(publicKeyView) })
+})
+
+keyRoutes.get('/wallets/:address/keys/:id/payments/public', async (c) => {
+  const owner = lookedUp(c)
+  const row = await ownedKey(owner, c.req.param('id'))
+  const paid = onTempoYet(row) ? await paymentsOf([row.id]) : []
+  return c.json({ object: 'list', data: publicPayments(row, paid) })
 })
 
 const agentBody = z.object({

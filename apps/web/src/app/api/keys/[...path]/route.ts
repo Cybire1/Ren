@@ -12,7 +12,7 @@ const baseUrl = process.env.KOVA_API_URL ?? 'http://localhost:4000'
 const publicApi = process.env.KOVA_PUBLIC_API_URL ?? baseUrl
 
 const ALLOWED = [
-  /^wallets\/0x[0-9a-fA-F]{40}\/keys(\/sign-in|\/agents|\/allowances|\/[0-9a-f-]{36}(\/(confirm|freeze|unfreeze|revoke|token|payments|authorize))?)?$/,
+  /^wallets\/0x[0-9a-fA-F]{40}\/keys(\/sign-in|\/agents|\/allowances|\/public|\/[0-9a-f-]{36}(\/(confirm|freeze|unfreeze|revoke|token|limit|authorize|payments(\/public)?))?)?$/,
   /^wallets\/0x[0-9a-fA-F]{40}\/approvals\/[0-9a-f-]{36}$/,
   /^allowances\/[A-Za-z0-9_-]{16}(\/claim)?$/,
 ]

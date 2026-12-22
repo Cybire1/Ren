@@ -83,7 +83,7 @@ export function WhoCanSpend() {
   )
 }
 
-/** Before your passkey opens the keys: their outline and one tap to show them. */
+/** While the list loads, its outline; if it couldn't be read, one tap to open it with the passkey. */
 function WhoLocked() {
   const { keys } = useWallet()
   const [problem, setProblem] = useState<string | null>(null)
@@ -98,20 +98,23 @@ function WhoLocked() {
           </span>
         ))}
       </div>
-      <button
-        type="button"
-        className="who-show"
-        disabled={opening}
-        onClick={() => {
-          setProblem(null)
-          keys
-            .signIn()
-            .catch((error) => setProblem(moveProblem(error, 'They didn’t open. Try again.')))
-        }}
-      >
-        <Icon name="face" size={18} />
-        {opening ? 'Opening…' : 'Show who can spend'}
-      </button>
+      {/* Loading takes no passkey: the button is only for when the list couldn't be read. */}
+      {keys.status === 'loading' ? null : (
+        <button
+          type="button"
+          className="who-show"
+          disabled={opening}
+          onClick={() => {
+            setProblem(null)
+            keys
+              .signIn()
+              .catch((error) => setProblem(moveProblem(error, 'They didn’t open. Try again.')))
+          }}
+        >
+          <Icon name="face" size={18} />
+          {opening ? 'Opening…' : 'Show who can spend'}
+        </button>
+      )}
       {problem ? <p className="form-error">{problem}</p> : null}
     </div>
   )

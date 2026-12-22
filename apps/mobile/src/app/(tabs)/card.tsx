@@ -219,7 +219,7 @@ function TempoCards() {
     </ScrollView>
   )
 
-  if (keys.status === 'signing-in' && cards.length === 0)
+  if ((keys.status === 'signing-in' || keys.status === 'loading') && cards.length === 0)
     return scroll(
       <View style={{ paddingTop: 160, alignItems: 'center' }}>
         <ActivityIndicator color={colors.ink} />

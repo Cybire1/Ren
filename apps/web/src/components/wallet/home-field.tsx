@@ -74,7 +74,7 @@ const dollars = (n: number) =>
  */
 function Gate() {
   const { keys } = useWallet()
-  if (keys.status === 'unavailable') return null
+  if (keys.status === 'unavailable' || keys.status === 'loading') return null
   if (keys.status !== 'ready') {
     const opening = keys.status === 'signing-in'
     return (

@@ -112,7 +112,7 @@ function MoreLink({ label }: { label: string }) {
   )
 }
 
-/** Before your passkey opens the keys: their outline and one tap to show them. */
+/** While the list loads, its outline; if it couldn't be read, one tap to open it with Face ID. */
 function Locked() {
   const { keys } = useWallet()
   const [problem, setProblem] = useState<string | null>(null)
@@ -127,27 +127,30 @@ function Locked() {
           </View>
         ))}
       </View>
-      <Pressable
-        accessibilityRole="button"
-        disabled={opening}
-        onPress={() => {
-          setProblem(null)
-          void Haptics.selectionAsync()
-          keys
-            .signIn()
-            .catch((error) => setProblem(plainProblem(error, 'They didn’t open. Try again.')))
-        }}
-        style={({ pressed }) => [
-          styles.show,
-          opening && { opacity: 0.7 },
-          pressed && styles.pressed,
-        ]}
-      >
-        <Icon name="face" size={18} color={ON_RASP} />
-        <Txt weight="bold" size={15} color={ON_RASP}>
-          {opening ? 'Opening…' : 'Show who can spend'}
-        </Txt>
-      </Pressable>
+      {/* Loading takes no Face ID: the button is only for when the list couldn't be read. */}
+      {keys.status === 'loading' ? null : (
+        <Pressable
+          accessibilityRole="button"
+          disabled={opening}
+          onPress={() => {
+            setProblem(null)
+            void Haptics.selectionAsync()
+            keys
+              .signIn()
+              .catch((error) => setProblem(plainProblem(error, 'They didn’t open. Try again.')))
+          }}
+          style={({ pressed }) => [
+            styles.show,
+            opening && { opacity: 0.7 },
+            pressed && styles.pressed,
+          ]}
+        >
+          <Icon name="face" size={18} color={ON_RASP} />
+          <Txt weight="bold" size={15} color={ON_RASP}>
+            {opening ? 'Opening…' : 'Show who can spend'}
+          </Txt>
+        </Pressable>
+      )}
       {problem ? (
         <Txt size={13} weight="medium" color={colors.danger} style={{ marginTop: 8 }}>
           {problem}

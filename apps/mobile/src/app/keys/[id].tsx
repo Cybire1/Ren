@@ -93,7 +93,7 @@ export default function KeyScreen() {
           <Txt weight="bold" size={17}>
             {keys.status === 'ready'
               ? 'No such key'
-              : keys.status === 'signing-in'
+              : keys.status === 'signing-in' || keys.status === 'loading'
                 ? 'Opening your keys…'
                 : 'Sign in to see this key'}
           </Txt>

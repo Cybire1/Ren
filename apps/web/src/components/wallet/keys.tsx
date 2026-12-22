@@ -213,15 +213,26 @@ function KeysLocked() {
       setProblem(moveProblem(error, 'Your keys didn’t open. Try again.'))
     }
   }
+  const ghosts = (
+    <div className="sf-ghosts" aria-hidden="true">
+      <Ghost />
+      <Ghost short />
+    </div>
+  )
+  // Reading the list takes no passkey, so nothing offers one while it loads.
+  if (keys.status === 'loading')
+    return (
+      <>
+        <SheetHead>Your keys</SheetHead>
+        <div className="sf-locked">{ghosts}</div>
+      </>
+    )
   return (
     <>
       <SheetHead>Your keys</SheetHead>
       <div className="sf-locked">
         <Passkey />
-        <div className="sf-ghosts" aria-hidden="true">
-          <Ghost />
-          <Ghost short />
-        </div>
+        {ghosts}
         <button
           type="button"
           className="pill"
@@ -586,7 +597,7 @@ export function KeyScreen({ id }: { id: string }) {
           <strong>
             {keys.status === 'ready'
               ? 'No such key'
-              : keys.status === 'signing-in'
+              : keys.status === 'signing-in' || keys.status === 'loading'
                 ? 'Opening your keys…'
                 : 'Sign in to see this key'}
           </strong>

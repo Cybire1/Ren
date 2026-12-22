@@ -27,6 +27,8 @@ import { onSessionChange, sessionAccount } from './session'
  *
  * Seeing them takes no Face ID: the sign-in also gives a view token that only reads, kept in the
  * Keychain for thirty days and renewed whenever Face ID opens the wallet for anything else.
+ * A phone with no view token still shows them, from Ren's public read: only what Tempo shows
+ * (limits, what's left, frozen or not, what each paid), with the names this phone saw before.
  */
 
 export type KeyKind = 'agent' | 'allowance' | 'card'
@@ -107,7 +109,16 @@ export interface AllowanceInput {
 export interface Keys {
   /** Only Tempo builds have keys: a Monad build's limits live in its card contract. */
   available: boolean
-  status: 'signed-out' | 'signing-in' | 'ready' | 'unavailable'
+  /**
+   * loading: reading the list (no Face ID). signed-out: it couldn't be read, so a button offers
+   * Face ID. signing-in: Face ID is asking.
+   */
+  status: 'loading' | 'signed-out' | 'signing-in' | 'ready' | 'unavailable'
+  /**
+   * False while the list is the public one (this phone has no view token yet): names are the ones
+   * this phone saw before, or what kind each key is, until Face ID next opens the wallet.
+   */
+  named: boolean
   given: KeyView[]
   received: KeyView[]
   approvals: KeyPaymentView[]
@@ -210,7 +221,44 @@ interface SignedIn {
 /** The view token (it only reads the wallet's keys), kept in the Keychain without Face ID. */
 type Pass = { token: string; expires: number }
 const VIEW = 'ren.keys.view'
+/** The names this phone has seen for the wallet's keys, for the public list, which has none. */
+const NAMES = 'ren.keys.names'
 const DAY_MS = 86_400_000
+
+type Names = Record<string, { label: string; holder_name: string | null }>
+/** What a key is called on a phone that never saw its name. */
+const UNNAMED: Record<KeyKind, string> = {
+  agent: 'AI agent',
+  allowance: 'Family',
+  card: 'Ren Card',
+}
+type PublicKey = Omit<KeyView, 'label'> & { label: string | null }
+
+async function keptNames(address: Address): Promise<Names> {
+  try {
+    const kept = JSON.parse((await SecureStore.getItemAsync(NAMES)) ?? 'null') as {
+      address: string
+      names: Names
+    } | null
+    return kept && kept.address.toLowerCase() === address.toLowerCase() ? kept.names : {}
+  } catch {
+    return {}
+  }
+}
+
+function keepNames(address: Address, keys: KeyView[]) {
+  const names: Names = {}
+  for (const key of keys) names[key.id] = { label: key.label, holder_name: key.holder_name }
+  void SecureStore.setItemAsync(NAMES, JSON.stringify({ address, names })).catch(() => {})
+}
+
+const withName =
+  (names: Names) =>
+  (key: PublicKey): KeyView => ({
+    ...key,
+    label: key.label ?? names[key.id]?.label ?? UNNAMED[key.kind],
+    holder_name: key.holder_name ?? names[key.id]?.holder_name ?? null,
+  })
 
 async function keptView(address: Address): Promise<Pass | null> {
   const raw = await SecureStore.getItemAsync(VIEW).catch(() => null)
@@ -239,7 +287,14 @@ export function useKeys({
   /** This phone's key itself, for Ren's own messages (sign-in, approvals), checked by signer. */
   unlockKey?: (amount: bigint) => Promise<LocalAccount>
 }): Keys {
-  const [status, setStatus] = useState<Keys['status']>('signed-out')
+  const [status, setStatus] = useState<Keys['status']>('loading')
+  const [named, setNamed] = useState(false)
+  /** The Keychain answered for this wallet: with no view token, the public list loads. */
+  const [checked, setChecked] = useState(false)
+  /** The public list is up: Face ID can ask without hiding it. */
+  const shown = useRef(false)
+  const current = useRef(address)
+  current.current = address
   const [given, setGiven] = useState<KeyView[]>([])
   const [received, setReceived] = useState<KeyView[]>([])
   const [approvals, setApprovals] = useState<KeyPaymentView[]>([])
@@ -295,22 +350,24 @@ export function useKeys({
   const autoTried = useRef(false)
   useEffect(() => {
     autoTried.current = false
+    shown.current = false
     setGiven([])
     setReceived([])
     setApprovals([])
+    setNamed(false)
+    setChecked(false)
     session.current = null
     view.current = null
-    // Opening until the Keychain answers, so nothing asks for Face ID in the meantime.
-    setStatus(address ? 'signing-in' : 'signed-out')
+    // Loading until the Keychain answers, so nothing asks for Face ID in the meantime.
+    setStatus(address ? 'loading' : 'signed-out')
     if (!address) return
     let live = true
-    // A kept view token shows who can spend straight away, with no Face ID.
+    // A kept view token shows who can spend straight away, with no Face ID; else the public list.
     void keptView(address).then((pass) => {
       if (!live) return
       if (pass) view.current = pass
-      setStatus((now) =>
-        now !== 'signing-in' ? now : view.current || session.current ? 'ready' : 'signed-out',
-      )
+      if (view.current || session.current) setStatus((now) => (now === 'loading' ? 'ready' : now))
+      setChecked(true)
     })
     return () => {
       live = false
@@ -354,14 +411,15 @@ export function useKeys({
     if (session.current && session.current.expires > Date.now() + 60_000)
       return session.current.token
     // With the list already showing, it stays up while Face ID asks.
-    if (!view.current) setStatus('signing-in')
+    const showing = Boolean(view.current) || shown.current
+    if (!showing) setStatus('signing-in')
     try {
       return await signInWith(await unlockKey(0n))
     } catch (error) {
       setStatus(
         error instanceof KeysError && error.status === 409
           ? 'unavailable'
-          : view.current
+          : showing
             ? 'ready'
             : 'signed-out',
       )
@@ -412,11 +470,33 @@ export function useKeys({
     [token],
   )
 
-  // The list reads with the sign-in while it's open, else with the view token: never with Face ID.
+  /** What Tempo shows about the wallet's keys, with no token at all, named from this phone. */
+  const readPublic = useCallback(async () => {
+    if (!address) return
+    let list: { given: PublicKey[] }
+    try {
+      list = await call<{ given: PublicKey[] }>(`wallets/${address}/keys/public`)
+    } catch (error) {
+      if (error instanceof KeysError && error.status === 409) setStatus('unavailable')
+      throw error
+    }
+    const names = await keptNames(address)
+    // Another wallet opened meanwhile, or a sign-in landed: its list has the names.
+    if (current.current !== address || tokenIfOpen() || view.current) return
+    shown.current = true
+    setGiven(list.given.map(withName(names)))
+    setReceived([])
+    setApprovals([])
+    setNamed(false)
+    setStatus((now) => (now === 'unavailable' ? now : 'ready'))
+  }, [address, tokenIfOpen])
+
+  // The list reads with the sign-in while it's open, else with the view token, else publicly:
+  // never with Face ID.
   const refresh = useCallback(async () => {
     if (!address) return
     const reader = tokenIfOpen() ?? view.current?.token
-    if (!reader) return
+    if (!reader) return readPublic()
     type List = { given: KeyView[]; received: KeyView[]; approvals: KeyPaymentView[] }
     let list: List
     try {
@@ -425,14 +505,22 @@ export function useKeys({
       if (error instanceof KeysError && error.status === 401) {
         if (reader === view.current?.token) forgetView()
         else session.current = null
-        if (!session.current && !view.current) setStatus('signed-out')
+        if (!session.current && !view.current) return readPublic()
       }
       throw error
     }
+    keepNames(address, list.given)
     setGiven(list.given)
     setReceived(list.received)
     setApprovals(list.approvals)
-  }, [address, forgetView, tokenIfOpen])
+    setNamed(true)
+  }, [address, forgetView, readPublic, tokenIfOpen])
+
+  // No view token on this phone: who can spend still shows, from the public read.
+  useEffect(() => {
+    if (!address || !checked || view.current || session.current) return
+    readPublic().catch(() => setStatus((now) => (now === 'loading' ? 'signed-out' : now)))
+  }, [address, checked, readPublic])
 
   // While signed in, keep the list fresh, so an agent's question shows up within seconds.
   useEffect(() => {
@@ -695,16 +783,17 @@ export function useKeys({
     [address, authed],
   )
 
-  // What a key paid is a read too: the view token opens it, so it never asks for Face ID.
+  // What a key paid is a read too: with a token it says what each was for; without one, the
+  // public read shows the payments Tempo shows. Never Face ID.
   const payments = useCallback(
     async (key: KeyView) => {
       if (!address) return []
       const path = `wallets/${address}/keys/${key.id}/payments`
       const reader = tokenIfOpen() ?? view.current?.token
-      if (!reader) return (await authed<{ data: KeyPaymentView[] }>(path)).data
+      if (!reader) return (await call<{ data: KeyPaymentView[] }>(`${path}/public`)).data
       return (await call<{ data: KeyPaymentView[] }>(path, { token: reader })).data
     },
-    [address, authed, tokenIfOpen],
+    [address, tokenIfOpen],
   )
 
   const answer = useCallback(
@@ -791,6 +880,7 @@ export function useKeys({
       tokenIfOpen,
       available: onTempo,
       status,
+      named,
       given,
       received,
       approvals,
@@ -834,6 +924,7 @@ export function useKeys({
       signInOnce,
       spend,
       status,
+      named,
       switchOn,
       token,
       tokenIfOpen,
