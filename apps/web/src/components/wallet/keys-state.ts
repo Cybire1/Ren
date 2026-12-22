@@ -15,6 +15,7 @@ import { type Address, getAddress, type Hex, http, type LocalAccount } from 'vie
 import { Actions, createClient } from 'viem/tempo'
 import { relayedClient } from '@/lib/wallet/chain-tempo'
 import { heldKey, heldKeys, keepKey, makeKey, spendingAccount } from '@/lib/wallet/device-keys'
+import { onSessionChange, sessionAccount } from '@/lib/wallet/session'
 
 /**
  * Keys (the API's services/keys.ts), for the wallet: everything that can spend its dollars short of
@@ -23,6 +24,9 @@ import { heldKey, heldKeys, keepKey, makeKey, spendingAccount } from '@/lib/wall
  * The wallet signs in to its keys once (a signed message, no money moves) and keeps the token for
  * the tab. Putting a key on-chain, freezing it and removing it are transactions the wallet's own
  * key signs, through Ren's relay, so they cost nothing; the API only records and checks them.
+ *
+ * Seeing them takes no passkey: the sign-in also gives a view token that only reads, kept in this
+ * browser for thirty days and renewed whenever the passkey opens the wallet for anything else.
  */
 
 export type KeyKind = 'agent' | 'allowance' | 'card'
@@ -168,6 +172,29 @@ export interface HeldAllowance {
 }
 
 const STORE = (address: string) => `ren.keys.session.${address.toLowerCase()}`
+/** The view token (it only reads this wallet's keys), kept across visits. */
+const VIEW = (address: string) => `ren.keys.view.${address.toLowerCase()}`
+const DAY_MS = 86_400_000
+
+interface SignedIn {
+  token: string
+  expires_at: string
+  /** Older servers don't send one: the list then shows only while signed in. */
+  view_token?: string
+  view_expires_at?: string
+}
+
+function keptView(address: string): { token: string; expires: number } | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(VIEW(address)) ?? 'null') as {
+      token: string
+      expires: number
+    } | null
+    return saved && saved.expires > Date.now() + 60_000 ? saved : null
+  } catch {
+    return null
+  }
+}
 
 class KeysError extends Error {
   constructor(
@@ -225,6 +252,7 @@ export function useKeys({
   const [approvals, setApprovals] = useState<KeyPaymentView[]>([])
   const [connect, setConnect] = useState<KeysValue['connect']>(null)
   const session = useRef<{ token: string; expires: number } | null>(null)
+  const view = useRef<{ token: string; expires: number } | null>(null)
   const [held, setHeld] = useState<HeldAllowance[]>([])
   const autoTried = useRef(false)
 
@@ -235,8 +263,12 @@ export function useKeys({
     setReceived([])
     setApprovals([])
     session.current = null
+    view.current = null
     setStatus('signed-out')
     if (!address) return
+    // A kept view token shows who can spend straight away, with no passkey.
+    view.current = keptView(address)
+    if (view.current) setStatus('ready')
     try {
       const saved = JSON.parse(sessionStorage.getItem(STORE(address)) ?? 'null') as {
         token: string
@@ -306,38 +338,83 @@ export function useKeys({
     return () => clearInterval(id)
   }, [readHeld])
 
-  const token = useCallback(async (): Promise<string> => {
-    if (!address) throw new Error('Open your wallet first.')
-    if (session.current && session.current.expires > Date.now() + 60_000)
-      return session.current.token
-    setStatus('signing-in')
+  const forgetView = useCallback(() => {
+    if (!address) return
+    view.current = null
     try {
-      const account = await unlockKey(0n)
+      localStorage.removeItem(VIEW(address))
+    } catch {
+      // Nothing kept.
+    }
+  }, [address])
+
+  /** Signs in with `account` (no prompt of its own), keeping the view token that comes with it. */
+  const signInWith = useCallback(
+    async (account: LocalAccount): Promise<string> => {
+      if (!address) throw new Error('Open your wallet first.')
       const message = walletSignInMessage({
         address,
         issuedAt: new Date().toISOString(),
         nonce: randomHex(16),
       })
-      const signed = await call<{ token: string; expires_at: string }>(
-        `wallets/${address}/keys/sign-in`,
-        {
-          method: 'POST',
-          body: { message, signature: await account.signMessage({ message }) },
-        },
-      )
+      const signed = await call<SignedIn>(`wallets/${address}/keys/sign-in`, {
+        method: 'POST',
+        body: { message, signature: await account.signMessage({ message }) },
+      })
       session.current = { token: signed.token, expires: Date.parse(signed.expires_at) }
+      if (signed.view_token && signed.view_expires_at)
+        view.current = { token: signed.view_token, expires: Date.parse(signed.view_expires_at) }
       try {
         sessionStorage.setItem(STORE(address), JSON.stringify(session.current))
+        if (view.current) localStorage.setItem(VIEW(address), JSON.stringify(view.current))
       } catch {
         // Fine: this tab just signs in again next time.
       }
       setStatus('ready')
       return signed.token
+    },
+    [address],
+  )
+
+  const token = useCallback(async (): Promise<string> => {
+    if (!address) throw new Error('Open your wallet first.')
+    if (session.current && session.current.expires > Date.now() + 60_000)
+      return session.current.token
+    // With the list already showing, it stays up while the passkey asks.
+    if (!view.current) setStatus('signing-in')
+    try {
+      return await signInWith(await unlockKey(0n))
     } catch (error) {
-      setStatus(error instanceof KeysError && error.status === 409 ? 'unavailable' : 'signed-out')
+      setStatus(
+        error instanceof KeysError && error.status === 409
+          ? 'unavailable'
+          : view.current
+            ? 'ready'
+            : 'signed-out',
+      )
       throw error
     }
-  }, [address, unlock, unlockKey])
+  }, [address, signInWith, unlockKey])
+
+  // Whenever the passkey opens the wallet for anything (a payment, a send), sign in to the keys
+  // too, with the same open session and no second prompt, so the view token stays fresh.
+  const renewing = useRef(false)
+  useEffect(() => {
+    if (!address) return
+    return onSessionChange(() => {
+      const account = sessionAccount(0n)
+      if (!account || renewing.current) return
+      const signedIn = session.current && session.current.expires > Date.now() + 60_000
+      const fresh = view.current && view.current.expires > Date.now() + 7 * DAY_MS
+      if (signedIn && fresh) return
+      renewing.current = true
+      void signInWith(account)
+        .catch(() => {})
+        .finally(() => {
+          renewing.current = false
+        })
+    })
+  }, [address, signInWith])
 
   const tokenIfOpen = useCallback(
     (): string | null =>
@@ -364,17 +441,34 @@ export function useKeys({
     [address, token],
   )
 
+  // The list reads with the sign-in while it's open, else with the view token: never the passkey.
   const refresh = useCallback(async () => {
-    if (!address || !session.current) return
-    const list = await authed<{
-      given: KeyView[]
-      received: KeyView[]
-      approvals: KeyPaymentView[]
-    }>(`wallets/${address}/keys`)
+    if (!address) return
+    const reader = tokenIfOpen() ?? view.current?.token
+    if (!reader) return
+    type List = { given: KeyView[]; received: KeyView[]; approvals: KeyPaymentView[] }
+    let list: List
+    try {
+      list = await call<List>(`wallets/${address}/keys`, { token: reader })
+    } catch (error) {
+      if (error instanceof KeysError && error.status === 401) {
+        if (reader === view.current?.token) forgetView()
+        else {
+          session.current = null
+          try {
+            sessionStorage.removeItem(STORE(address))
+          } catch {
+            // Nothing kept.
+          }
+        }
+        if (!session.current && !view.current) setStatus('signed-out')
+      }
+      throw error
+    }
     setGiven(list.given)
     setReceived(list.received)
     setApprovals(list.approvals)
-  }, [address, authed])
+  }, [address, forgetView, tokenIfOpen])
 
   // While signed in: keep the list fresh, so an agent's question shows up within seconds.
   useEffect(() => {
@@ -608,14 +702,16 @@ export function useKeys({
     [address, authed],
   )
 
+  // What a key paid is a read too: the view token opens it, so it never asks for the passkey.
   const payments = useCallback(
     async (key: KeyView) => {
       if (!address) return []
-      return (
-        await authed<{ data: KeyPaymentView[] }>(`wallets/${address}/keys/${key.id}/payments`)
-      ).data
+      const path = `wallets/${address}/keys/${key.id}/payments`
+      const reader = tokenIfOpen() ?? view.current?.token
+      if (!reader) return (await authed<{ data: KeyPaymentView[] }>(path)).data
+      return (await call<{ data: KeyPaymentView[] }>(path, { token: reader })).data
     },
-    [address, authed],
+    [address, authed, tokenIfOpen],
   )
 
   const answer = useCallback(

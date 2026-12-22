@@ -38,155 +38,196 @@ export function ScreenHead({
   )
 }
 
-type Filter = 'all' | 'out' | 'in'
+const WEEK = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 
-const dayLabel = (at: number) => {
+const monthOf = (at: number) => {
   const d = new Date(at)
-  if (d.toDateString() === new Date().toDateString()) return 'Today'
-  if (d.toDateString() === new Date(Date.now() - 86_400_000).toDateString()) return 'Yesterday'
+  return new Date(d.getFullYear(), d.getMonth(), 1).getTime()
+}
+const addMonths = (start: number, n: number) => {
+  const d = new Date(start)
+  return new Date(d.getFullYear(), d.getMonth() + n, 1).getTime()
+}
+const net = (e: Entry) => (incoming(e) ? BigInt(e.amount) : -BigInt(e.amount))
+
+/** A day's net in a calendar cell: cents under $100, whole dollars to $999, then $1.2k. */
+function compact(value: bigint) {
+  const n = Math.abs(Number(value)) / 1e6
+  const sign = value < 0n ? '−' : '+'
+  if (n >= 1000) return `${sign}$${(n / 1000).toFixed(n >= 10_000 ? 0 : 1).replace(/\.0$/, '')}k`
+  if (n >= 100) return `${sign}$${Math.round(n)}`
+  return `${sign}$${n.toFixed(2)}`
+}
+
+function dayTitle(at: number) {
+  const d = new Date(at)
+  const date = d.toLocaleDateString([], { day: 'numeric', month: 'long' })
+  if (d.toDateString() === new Date().toDateString()) return `Today, ${date}`
+  if (d.toDateString() === new Date(Date.now() - 86_400_000).toDateString())
+    return `Yesterday, ${date}`
   return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })
 }
 
 /**
- * Everything that moved, the app's Activity: this month at a glance (what came in, what went out,
- * the last seven days), then every payment by day. It's Kova's record of the chain, so it's the same
- * history on every device.
+ * Everything that moved, the app's Activity, as a month: each day of the calendar shows who its
+ * biggest payment was with and what the day came to; pick a day for its payments. It's Ren's
+ * record of the chain, so it's the same history on every device.
  */
 export function Activity() {
   const { activity, activityLoaded, activityUnread, profile, rates } = useWallet()
   const locked = activity.some((e) => e.locked)
-  const [filter, setFilter] = useState<Filter>('all')
+  const thisMonth = monthOf(Date.now())
+  const [month, setMonth] = useState(thisMonth)
+  const [picked, setPicked] = useState<number | null>(null)
+  const first = useMemo(
+    () => activity.reduce((m, e) => Math.min(m, monthOf(e.at)), thisMonth),
+    [activity, thisMonth],
+  )
+  const next = addMonths(month, 1)
 
-  const month = useMemo(() => {
-    const start = new Date()
-    start.setDate(1)
-    start.setHours(0, 0, 0, 0)
+  const { inn, out, days } = useMemo(() => {
     let inn = 0n
     let out = 0n
+    const days = new Map<number, { entries: Entry[]; net: bigint; biggest: Entry }>()
     for (const e of activity) {
-      if (e.at < start.getTime()) continue
+      if (e.at < month || e.at >= next) continue
       if (incoming(e)) inn += BigInt(e.amount)
       else out += BigInt(e.amount)
+      const k = new Date(e.at).getDate()
+      const day = days.get(k)
+      if (!day) days.set(k, { entries: [e], net: net(e), biggest: e })
+      else {
+        day.entries.push(e)
+        day.net += net(e)
+        if (BigInt(e.amount) > BigInt(day.biggest.amount)) day.biggest = e
+      }
     }
-    const days = Array.from({ length: 7 }, (_, i) => {
-      const day = new Date()
-      day.setHours(0, 0, 0, 0)
-      day.setDate(day.getDate() - (6 - i))
-      const next = day.getTime() + 86_400_000
-      let dayIn = 0n
-      let dayOut = 0n
-      for (const e of activity) {
-        if (e.at < day.getTime() || e.at >= next) continue
-        if (incoming(e)) dayIn += BigInt(e.amount)
-        else dayOut += BigInt(e.amount)
-      }
-      return {
-        at: day.getTime(),
-        label: day.toLocaleDateString([], { weekday: 'narrow' }),
-        dayIn,
-        dayOut,
-      }
-    })
-    const peak = days.reduce((m, d) => (d.dayIn + d.dayOut > m ? d.dayIn + d.dayOut : m), 0n)
-    return { name: start.toLocaleDateString([], { month: 'long' }), inn, out, days, peak }
-  }, [activity])
+    return { inn, out, days }
+  }, [activity, month, next])
 
-  const shown = activity.filter((e) =>
-    filter === 'all' ? true : filter === 'in' ? incoming(e) : !incoming(e),
+  const date = new Date(month)
+  const length = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()
+  const lead = (date.getDay() + 6) % 7
+  const today = month === thisMonth ? new Date().getDate() : null
+  const latest = [...days.keys()].reduce((m, d) => Math.max(m, d), 0)
+  const selected = picked ?? (latest || today || 1)
+  const day = days.get(selected)
+  const title = date.toLocaleDateString(
+    [],
+    date.getFullYear() === new Date().getFullYear()
+      ? { month: 'long' }
+      : { month: 'long', year: 'numeric' },
   )
-  const groups: { label: string; entries: Entry[]; net: bigint }[] = []
-  for (const e of shown) {
-    const label = dayLabel(e.at)
-    let group = groups.at(-1)
-    if (!group || group.label !== label) {
-      group = { label, entries: [], net: 0n }
-      groups.push(group)
-    }
-    group.entries.push(e)
-    group.net += incoming(e) ? BigInt(e.amount) : -BigInt(e.amount)
+  const go = (n: number) => {
+    setMonth(addMonths(month, n))
+    setPicked(null)
   }
+  const balance = inn - out
 
-  const net = month.inn - month.out
-  const total = month.inn + month.out
   return (
     <div className="w-screen">
       <ScreenHead title="Activity" />
 
       <section
-        className="w-month"
-        aria-label={`${month.name}: ${formatUsd(month.inn)} in, ${formatUsd(month.out)} out`}
+        className="w-cal"
+        aria-label={`${title}: ${formatUsd(inn)} in, ${formatUsd(out)} out`}
       >
-        <span className="w-month-label">{month.name}, net</span>
-        <strong className={`w-month-net${net < 0n ? ' w-month-down' : ''}`}>
-          {formatUsd(net, { sign: true })}
-        </strong>
-        {profile && profile.currency !== 'USD' ? (
-          <span className="w-month-local">
-            ≈ {formatLocal(baseToNumber(net < 0n ? -net : net), profile.currency, rates)}
-          </span>
-        ) : null}
-        <div className="w-split" aria-hidden="true">
-          {total === 0n ? (
-            <span className="w-split-empty" />
-          ) : (
-            <>
-              <span className="w-split-in" style={{ flexGrow: Number(month.inn) || 0.0001 }} />
-              <span className="w-split-out" style={{ flexGrow: Number(month.out) || 0.0001 }} />
-            </>
-          )}
-        </div>
-        <div className="w-split-legend">
-          <span>
-            <i className="w-dot-in" /> In {formatUsd(month.inn)}
-          </span>
-          <span>
-            <i className="w-dot-out" /> Out {formatUsd(month.out)}
+        <div className="w-cal-head">
+          <h2>{title}</h2>
+          <span className="w-cal-arrows">
+            <button
+              type="button"
+              className="round"
+              aria-label="Month before"
+              disabled={month <= first}
+              onClick={() => go(-1)}
+            >
+              <Icon name="back" size={18} />
+            </button>
+            <button
+              type="button"
+              className="round"
+              aria-label="Month after"
+              disabled={month >= thisMonth}
+              onClick={() => go(1)}
+            >
+              <Icon name="chevron" size={18} />
+            </button>
           </span>
         </div>
-        <div className="w-week" aria-hidden="true">
-          {month.days.map((d) => {
-            const height = (v: bigint) =>
-              month.peak === 0n
-                ? 0
-                : Math.max(v > 0n ? 6 : 0, Math.round((Number(v) / Number(month.peak)) * 64))
+        <p className="w-cal-totals">
+          <span>
+            In <b className="w-in">{formatUsd(inn)}</b>
+          </span>
+          <span>
+            Out <b>{formatUsd(out)}</b>
+          </span>
+          {profile && profile.currency !== 'USD' && balance !== 0n ? (
+            <span>
+              ≈{' '}
+              {formatLocal(
+                baseToNumber(balance < 0n ? -balance : balance),
+                profile.currency,
+                rates,
+              )}{' '}
+              net
+            </span>
+          ) : null}
+        </p>
+
+        <div className="w-cal-grid">
+          {WEEK.map((d, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the week's letters repeat, their place is the key
+            <span key={i} className="w-cal-dow" aria-hidden="true">
+              {d}
+            </span>
+          ))}
+          {Array.from({ length: lead }, (_, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: blank cells before the first, nothing else to key by
+            <span key={`lead${i}`} aria-hidden="true" />
+          ))}
+          {Array.from({ length }, (_, i) => {
+            const n = i + 1
+            const info = days.get(n)
+            const future = today !== null && n > today
+            const label = new Date(date.getFullYear(), date.getMonth(), n).toLocaleDateString([], {
+              weekday: 'long',
+              day: 'numeric',
+              month: 'long',
+            })
             return (
-              <span key={d.at} className="w-week-day">
-                <span className="w-week-bar">
-                  <i className="w-week-in" style={{ height: height(d.dayIn) }} />
-                  <i className="w-week-out" style={{ height: height(d.dayOut) }} />
-                </span>
-                <small>{d.label}</small>
-              </span>
+              <button
+                key={n}
+                type="button"
+                className={`w-cal-day${info ? ' w-cal-busy' : ''}${n === today ? ' w-cal-today' : ''}`}
+                aria-pressed={n === selected}
+                aria-current={n === today ? 'date' : undefined}
+                aria-label={
+                  info
+                    ? `${label}, ${info.entries.length} ${info.entries.length === 1 ? 'payment' : 'payments'}, ${formatUsd(info.net, { sign: true })}`
+                    : `${label}, nothing`
+                }
+                disabled={future}
+                onClick={() => setPicked(n)}
+              >
+                <span className="w-cal-n">{n}</span>
+                {info ? (
+                  <>
+                    <EntryBadge entry={info.biggest} size={20} />
+                    <span className={`w-cal-net${info.net > 0n ? ' w-in' : ''}`}>
+                      {compact(info.net)}
+                    </span>
+                  </>
+                ) : null}
+              </button>
             )
           })}
         </div>
-        <span className="w-week-caption">Last 7 days</span>
       </section>
 
       {locked ? <ReadNotes /> : null}
 
-      <div className="w-filters" role="tablist" aria-label="Show">
-        {(
-          [
-            ['all', 'All'],
-            ['out', 'Money out'],
-            ['in', 'Money in'],
-          ] as [Filter, string][]
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            aria-selected={filter === value}
-            className={`w-filter${filter === value ? ' w-filter-on' : ''}`}
-            onClick={() => setFilter(value)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {groups.length === 0 && activity.length === 0 && !activityLoaded ? (
+      {activity.length === 0 && !activityLoaded ? (
         activityUnread ? (
           <div className="w-empty">
             <strong>Your history didn’t load</strong>
@@ -195,31 +236,29 @@ export function Activity() {
         ) : (
           <div className="w-loading" aria-busy="true" />
         )
-      ) : groups.length === 0 ? (
+      ) : activity.length === 0 ? (
         <div className="w-empty">
-          <strong>{activity.length === 0 ? 'Nothing here yet' : 'Nothing in this view'}</strong>
-          <span>
-            {activity.length === 0
-              ? 'Pay a shop or send money to a friend and it shows up here.'
-              : 'Try another filter.'}
-          </span>
+          <strong>Nothing here yet</strong>
+          <span>Pay a shop or send money and it shows up here.</span>
         </div>
       ) : (
-        groups.map((g) => (
-          <section key={g.label} className="w-day">
-            <div className="w-day-head">
-              <h2>{g.label}</h2>
-              <span className={g.net > 0n ? 'w-in' : undefined}>
-                {formatUsd(g.net, { sign: true })}
+        <section className="w-day" aria-live="polite">
+          <div className="w-day-head">
+            <h2>{dayTitle(new Date(date.getFullYear(), date.getMonth(), selected).getTime())}</h2>
+            {day ? (
+              <span className={day.net > 0n ? 'w-in' : undefined}>
+                {formatUsd(day.net, { sign: true })}
               </span>
-            </div>
-            <div className="w-day-card">
-              {g.entries.map((e) => (
-                <EntryRow key={e.id} entry={e} />
-              ))}
-            </div>
-          </section>
-        ))
+            ) : null}
+          </div>
+          <div className="w-day-card">
+            {day ? (
+              day.entries.map((e) => <EntryRow key={e.id} entry={e} />)
+            ) : (
+              <p className="w-day-none">Nothing moved this day.</p>
+            )}
+          </div>
+        </section>
       )}
     </div>
   )
