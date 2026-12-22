@@ -1,141 +1,157 @@
 import * as Haptics from 'expo-haptics'
-import { useEffect, useMemo, useState } from 'react'
-import { type ColorValue, Pressable, ScrollView, StyleSheet, View } from 'react-native'
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated'
+import { useMemo, useState } from 'react'
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { SpendingCategory } from '@/lib/api'
 import { categoryInfo, useSpendingCategories } from '@/lib/categories'
 import { formatUsd } from '@/lib/money'
 import { colors } from '@/lib/theme'
 import { type Entry, useWallet } from '@/lib/wallet'
-import { Reni } from '@/ui/art'
+import { AddBadge, Avatar, Reni, ShopBadge } from '@/ui/art'
 import { dockClearance } from '@/ui/Dock'
 import { EntryRow } from '@/ui/EntryRow'
+import { Icon } from '@/ui/Icon'
 import { Txt } from '@/ui/primitives'
 
-const filters = [
-  { key: 'all', label: 'All' },
-  { key: 'out', label: 'Money out' },
-  { key: 'in', label: 'Money in' },
-] as const
-type Filter = (typeof filters)[number]['key']
-
 const incoming = (e: Entry) => e.kind === 'received' || e.kind === 'added'
-const DAY = 86_400_000
+const signed = (e: Entry) => (incoming(e) ? BigInt(e.amount) : -BigInt(e.amount))
+const WEEK = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+const GAP = 5
+/** Ink on raspberry. */
+const ON_RASP = colors.dark
 
-function dayLabel(at: number) {
+const monthOf = (at: number) => {
   const d = new Date(at)
-  if (d.toDateString() === new Date().toDateString()) return 'Today'
-  if (d.toDateString() === new Date(Date.now() - DAY).toDateString()) return 'Yesterday'
+  return new Date(d.getFullYear(), d.getMonth(), 1).getTime()
+}
+const addMonths = (start: number, n: number) => {
+  const d = new Date(start)
+  return new Date(d.getFullYear(), d.getMonth() + n, 1).getTime()
+}
+const dayKey = (at: number) => new Date(at).getDate()
+
+/** A day's net in a calendar cell: cents under $100, whole dollars to $999, then $1.2k. */
+function compact(net: bigint) {
+  const n = Math.abs(Number(net)) / 1e6
+  const sign = net < 0n ? '−' : '+'
+  if (n >= 1000) return `${sign}$${(n / 1000).toFixed(n >= 10_000 ? 0 : 1).replace(/\.0$/, '')}k`
+  if (n >= 100) return `${sign}$${Math.round(n)}`
+  return `${sign}$${n.toFixed(2)}`
+}
+
+function dayTitle(at: number) {
+  const d = new Date(at)
+  const date = d.toLocaleDateString([], { day: 'numeric', month: 'long' })
+  if (d.toDateString() === new Date().toDateString()) return `Today, ${date}`
+  if (d.toDateString() === new Date(Date.now() - 86_400_000).toDateString())
+    return `Yesterday, ${date}`
   return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })
 }
 
-/** Compact dollars for spoken chart labels: $1.2k, $3.4M. */
-function short(base: bigint) {
-  const n = Number(base) / 1e6
-  if (n >= 1e6) return `$${(n / 1e6).toFixed(1)}M`
-  if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}k`
-  return `$${n.toFixed(2)}`
+/** The picture of a day: who the biggest payment was with, as the row below would show it. */
+function DayBadge({ entry, size }: { entry: Entry; size: number }) {
+  if (entry.zone)
+    return (
+      <View style={[styles.lock, { width: size, height: size, borderRadius: size / 2 }]}>
+        <Icon name="lock" size={size * 0.55} color={colors.muted} />
+      </View>
+    )
+  if (entry.kind === 'paid') return <ShopBadge size={size} />
+  if (entry.kind === 'added') return <AddBadge size={size} />
+  return <Avatar name={entry.name} id={entry.address} size={size} />
 }
 
 /**
- * Everything that moved. The month opens as a single card: the net, the split between money
- * in and out, and the last seven days as bars. Below, each day is its own card with its own
- * total, so a busy week still reads at a glance.
+ * Everything that moved, as a month. Each day of the calendar shows who its biggest payment was
+ * with and what the day came to; tap a day for its payments. Where the month's money went sits
+ * under that, and picking a kind of spending narrows the whole month to it.
  */
 export default function Activity() {
   const { activity } = useWallet()
   const insets = useSafeAreaInsets()
-  const [filter, setFilter] = useState<Filter>('all')
-  const [category, setCategory] = useState<SpendingCategory | null>(null)
+  const { width } = useWindowDimensions()
   const cats = useSpendingCategories(activity)
+  const thisMonth = monthOf(Date.now())
+  const [month, setMonth] = useState(thisMonth)
+  const [picked, setPicked] = useState<number | null>(null)
+  const [category, setCategory] = useState<SpendingCategory | null>(null)
+  const first = useMemo(
+    () => activity.reduce((m, e) => Math.min(m, monthOf(e.at)), thisMonth),
+    [activity, thisMonth],
+  )
+  const next = addMonths(month, 1)
 
-  const month = useMemo(() => {
-    const start = new Date()
-    start.setDate(1)
-    start.setHours(0, 0, 0, 0)
-    let out = 0n
+  const inMonth = useMemo(
+    () =>
+      activity.filter(
+        (e) => e.at >= month && e.at < next && (!category || cats.of(e) === category),
+      ),
+    [activity, month, next, category, cats],
+  )
+
+  const totals = useMemo(() => {
     let got = 0n
-    for (const e of activity) {
-      if (e.at < start.getTime()) continue
+    let out = 0n
+    for (const e of inMonth) {
       if (incoming(e)) got += BigInt(e.amount)
       else out += BigInt(e.amount)
     }
-    return { out, got, net: got - out, name: start.toLocaleDateString([], { month: 'long' }) }
-  }, [activity])
+    return { got, out }
+  }, [inMonth])
 
-  const week = useMemo(() => {
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    const days = Array.from({ length: 7 }, (_, i) => {
-      const start = today.getTime() - (6 - i) * DAY
-      let got = 0n
-      let out = 0n
-      for (const e of activity) {
-        if (e.at < start || e.at >= start + DAY) continue
-        if (incoming(e)) got += BigInt(e.amount)
-        else out += BigInt(e.amount)
+  const days = useMemo(() => {
+    const map = new Map<number, { entries: Entry[]; net: bigint; biggest: Entry }>()
+    for (const e of inMonth) {
+      const k = dayKey(e.at)
+      const day = map.get(k)
+      if (!day) map.set(k, { entries: [e], net: signed(e), biggest: e })
+      else {
+        day.entries.push(e)
+        day.net += signed(e)
+        if (BigInt(e.amount) > BigInt(day.biggest.amount)) day.biggest = e
       }
-      return {
-        start,
-        got,
-        out,
-        label: new Date(start).toLocaleDateString([], { weekday: 'narrow' }),
-      }
-    })
-    const max = days.reduce((m, d) => (d.got + d.out > m ? d.got + d.out : m), 0n)
-    return { days, max }
-  }, [activity])
+    }
+    return map
+  }, [inMonth])
 
-  // Where this month's money went, by category, biggest first.
+  // Where this month's spending went, by kind, biggest first.
   const where = useMemo(() => {
-    const start = new Date()
-    start.setDate(1)
-    start.setHours(0, 0, 0, 0)
-    const totals = new Map<SpendingCategory, bigint>()
+    const sums = new Map<SpendingCategory, bigint>()
     let unsorted = 0
     for (const e of activity) {
-      if (e.at < start.getTime() || !cats.spending(e)) continue
+      if (e.at < month || e.at >= next || !cats.spending(e)) continue
       const c = cats.of(e)
       if (!c) {
         unsorted += 1
         continue
       }
-      totals.set(c, (totals.get(c) ?? 0n) + BigInt(e.amount))
+      sums.set(c, (sums.get(c) ?? 0n) + BigInt(e.amount))
     }
-    const list = [...totals.entries()].sort((a, b) => (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0))
+    const list = [...sums.entries()].sort((a, b) => (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0))
     return { list, total: list.reduce((sum, [, v]) => sum + v, 0n), unsorted }
-  }, [activity, cats])
+  }, [activity, cats, month, next])
 
-  const groups = useMemo(() => {
-    const shown = activity.filter((e) =>
-      category
-        ? cats.of(e) === category
-        : filter === 'all'
-          ? true
-          : filter === 'in'
-            ? incoming(e)
-            : !incoming(e),
-    )
-    const map = new Map<string, Entry[]>()
-    for (const e of shown) map.set(dayLabel(e.at), [...(map.get(dayLabel(e.at)) ?? []), e])
-    return [...map.entries()].map(([title, entries]) => ({
-      title,
-      entries,
-      net: entries.reduce(
-        (sum, e) => sum + (incoming(e) ? BigInt(e.amount) : -BigInt(e.amount)),
-        0n,
-      ),
-    }))
-  }, [activity, filter, category, cats])
+  const date = new Date(month)
+  const length = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()
+  const lead = (date.getDay() + 6) % 7
+  const today = month === thisMonth ? new Date().getDate() : null
+  const latest = [...days.keys()].reduce((m, d) => Math.max(m, d), 0)
+  const selected = picked ?? (latest || today || 1)
+  const day = days.get(selected)
+  const cell = (width - 40 - GAP * 6) / 7
 
-  const total = month.got + month.out
-  const inShare = total > 0n ? Number((month.got * 1000n) / total) / 1000 : 0.5
+  const go = (n: number) => {
+    void Haptics.selectionAsync()
+    setMonth(addMonths(month, n))
+    setPicked(null)
+  }
+
+  const title = date.toLocaleDateString(
+    [],
+    date.getFullYear() === new Date().getFullYear()
+      ? { month: 'long' }
+      : { month: 'long', year: 'numeric' },
+  )
 
   return (
     <ScrollView
@@ -146,74 +162,178 @@ export default function Activity() {
         paddingBottom: dockClearance + insets.bottom,
       }}
     >
-      <Txt weight="bold" size={32} style={{ letterSpacing: -1 }}>
-        Activity
-      </Txt>
-
-      {/* The month */}
-      <View style={styles.month}>
-        <Txt weight="medium" size={14} color={colors.onInk}>
-          {month.name}, net
+      <View style={styles.head}>
+        <Txt weight="bold" size={32} style={{ letterSpacing: -1 }} accessibilityRole="header">
+          {title}
         </Txt>
-        <Txt
-          weight="bold"
-          size={40}
-          color={month.net < 0n ? colors.coralSoft : colors.white}
-          style={{ letterSpacing: -1.4 }}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-        >
-          {formatUsd(month.net, { sign: true })}
-        </Txt>
-
-        <View style={styles.split}>
-          <View style={[styles.splitIn, { flex: Math.max(inShare, 0.02) }]} />
-          <View style={[styles.splitOut, { flex: Math.max(1 - inShare, 0.02) }]} />
-        </View>
-        <View style={styles.legend}>
-          <Legend color={colors.tealLight} label="In" value={formatUsd(month.got)} />
-          <Legend color={colors.coral} label="Out" value={formatUsd(month.out)} align="right" />
-        </View>
-
-        <View style={styles.rule} />
-        <Txt weight="medium" size={13} color={colors.onInk}>
-          Last 7 days
-        </Txt>
-        <View style={styles.bars}>
-          {week.days.map((d, i) => {
-            const scale = week.max > 0n ? 88 / Number(week.max) : 0
-            const hIn = Math.max(Number(d.got) * scale, d.got > 0n ? 4 : 0)
-            const hOut = Math.max(Number(d.out) * scale, d.out > 0n ? 4 : 0)
-            const today = i === 6
-            return (
-              <View
-                key={d.start}
-                style={styles.barCol}
-                accessibilityLabel={`${d.label}: in ${short(d.got)}, out ${short(d.out)}`}
-              >
-                <View style={styles.barTrack}>
-                  {hOut > 0 ? (
-                    <View style={[styles.bar, { height: hOut, backgroundColor: colors.coral }]} />
-                  ) : null}
-                  {hIn > 0 ? (
-                    <View
-                      style={[styles.bar, { height: hIn, backgroundColor: colors.tealLight }]}
-                    />
-                  ) : null}
-                  {hIn === 0 && hOut === 0 ? <View style={styles.barEmpty} /> : null}
-                </View>
-                <Txt
-                  weight={today ? 'bold' : 'medium'}
-                  size={12}
-                  color={today ? colors.white : colors.onInk}
-                >
-                  {d.label}
-                </Txt>
-              </View>
-            )
-          })}
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <MonthButton
+            icon="back"
+            label="Month before"
+            disabled={month <= first}
+            onPress={() => go(-1)}
+          />
+          <MonthButton
+            icon="chevron"
+            label="Month after"
+            disabled={month >= thisMonth}
+            onPress={() => go(1)}
+          />
         </View>
       </View>
+      <View style={styles.totals}>
+        <Txt weight="medium" size={14} color={colors.muted}>
+          In{' '}
+          <Txt weight="semi" size={14} color={colors.coral}>
+            {formatUsd(totals.got)}
+          </Txt>
+        </Txt>
+        <Txt weight="medium" size={14} color={colors.muted}>
+          Out{' '}
+          <Txt weight="semi" size={14}>
+            {formatUsd(totals.out)}
+          </Txt>
+        </Txt>
+      </View>
+
+      {category ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Only ${categoryInfo[category].label.toLowerCase()}. Show all`}
+          onPress={() => setCategory(null)}
+          style={styles.showing}
+        >
+          <View style={[styles.dot, { backgroundColor: categoryInfo[category].color }]} />
+          <Txt weight="semi" size={14} style={{ flex: 1 }}>
+            Only {categoryInfo[category].label.toLowerCase()}
+          </Txt>
+          <Txt weight="semi" size={14} color={colors.coral}>
+            Show all
+          </Txt>
+        </Pressable>
+      ) : null}
+
+      <View style={styles.week}>
+        {WEEK.map((d, i) => (
+          <Txt
+            // biome-ignore lint/suspicious/noArrayIndexKey: the week's letters repeat, their place is the key
+            key={i}
+            weight="medium"
+            size={12}
+            color={colors.muted}
+            style={{ width: cell, textAlign: 'center' }}
+          >
+            {d}
+          </Txt>
+        ))}
+      </View>
+      <View style={styles.grid}>
+        {Array.from({ length: lead }, (_, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: blank cells before the first, nothing else to key by
+          <View key={`lead${i}`} style={{ width: cell, height: 62 }} />
+        ))}
+        {Array.from({ length: length }, (_, i) => {
+          const n = i + 1
+          const info = days.get(n)
+          const on = n === selected
+          const future = today !== null && n > today
+          const isToday = n === today
+          const label = new Date(date.getFullYear(), date.getMonth(), n).toLocaleDateString([], {
+            weekday: 'long',
+            day: 'numeric',
+            month: 'long',
+          })
+          return (
+            <Pressable
+              key={n}
+              disabled={future}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on, disabled: future }}
+              accessibilityLabel={
+                info
+                  ? `${label}, ${info.entries.length} ${info.entries.length === 1 ? 'payment' : 'payments'}, ${formatUsd(info.net, { sign: true })}`
+                  : `${label}, nothing`
+              }
+              onPress={() => {
+                void Haptics.selectionAsync()
+                setPicked(n)
+              }}
+              style={({ pressed }) => [
+                styles.cell,
+                { width: cell },
+                future && styles.future,
+                on && styles.cellOn,
+                isToday && !on && styles.today,
+                pressed && !on && { opacity: 0.7 },
+              ]}
+            >
+              <Txt
+                weight="semi"
+                size={13}
+                exact
+                color={on ? ON_RASP : future ? '#4A4447' : colors.ink}
+              >
+                {n}
+              </Txt>
+              {info ? (
+                <>
+                  <View style={{ marginTop: 3 }}>
+                    <DayBadge entry={info.biggest} size={18} />
+                  </View>
+                  <Txt
+                    weight="semi"
+                    size={9}
+                    exact
+                    numberOfLines={1}
+                    color={on ? ON_RASP : info.net > 0n ? colors.coral : colors.muted}
+                    style={{ marginTop: 2 }}
+                  >
+                    {compact(info.net)}
+                  </Txt>
+                </>
+              ) : null}
+            </Pressable>
+          )
+        })}
+      </View>
+
+      {activity.length === 0 ? (
+        <View style={styles.empty}>
+          <Reni pose="wave" size={120} />
+          <Txt weight="semi" size={20} style={{ marginTop: 8 }}>
+            Nothing here yet
+          </Txt>
+          <Txt size={15} color={colors.muted} style={{ textAlign: 'center', marginTop: 4 }}>
+            Pay a shop or send money and it shows up here.
+          </Txt>
+        </View>
+      ) : (
+        <View style={{ marginTop: 22 }}>
+          <View style={styles.dayHead}>
+            <Txt weight="semi" size={15}>
+              {dayTitle(new Date(date.getFullYear(), date.getMonth(), selected).getTime())}
+            </Txt>
+            {day ? (
+              <Txt weight="semi" size={15} color={day.net > 0n ? colors.coral : colors.muted}>
+                {formatUsd(day.net, { sign: true })}
+              </Txt>
+            ) : null}
+          </View>
+          <View style={styles.day}>
+            {day ? (
+              day.entries.map((e, i) => (
+                <View key={e.id} style={i < day.entries.length - 1 && styles.dayRule}>
+                  <EntryRow entry={e} />
+                </View>
+              ))
+            ) : (
+              <Txt size={14} color={colors.muted} style={{ paddingVertical: 16 }}>
+                Nothing moved this day.
+              </Txt>
+            )}
+          </View>
+        </View>
+      )}
 
       {where.list.length > 0 ? (
         <View style={styles.where}>
@@ -221,9 +341,11 @@ export default function Activity() {
             <Txt weight="semi" size={17}>
               Where it went
             </Txt>
-            <Txt size={13} color={colors.muted}>
-              {where.unsorted ? `Sorting ${where.unsorted} more` : month.name}
-            </Txt>
+            {where.unsorted ? (
+              <Txt size={13} color={colors.muted}>
+                Sorting {where.unsorted} more
+              </Txt>
+            ) : null}
           </View>
           <View style={styles.whereBar}>
             {where.list.map(([c, v]) => (
@@ -249,6 +371,7 @@ export default function Activity() {
                 onPress={() => {
                   void Haptics.selectionAsync()
                   setCategory(on ? null : c)
+                  setPicked(null)
                 }}
                 style={({ pressed }) => [
                   styles.whereRow,
@@ -256,7 +379,7 @@ export default function Activity() {
                   pressed && { opacity: 0.7 },
                 ]}
               >
-                <View style={[styles.whereDot, { backgroundColor: categoryInfo[c].color }]} />
+                <View style={[styles.dot, { backgroundColor: categoryInfo[c].color }]} />
                 <Txt weight={on ? 'bold' : 'medium'} size={15} style={{ flex: 1 }}>
                   {categoryInfo[c].label}
                 </Txt>
@@ -271,201 +394,95 @@ export default function Activity() {
           })}
         </View>
       ) : null}
-
-      {category ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setCategory(null)}
-          style={styles.showing}
-        >
-          <View style={[styles.whereDot, { backgroundColor: categoryInfo[category].color }]} />
-          <Txt weight="semi" size={15} style={{ flex: 1 }}>
-            Only {categoryInfo[category].label.toLowerCase()}
-          </Txt>
-          <Txt weight="semi" size={15} style={{ textDecorationLine: 'underline' }}>
-            Show all
-          </Txt>
-        </Pressable>
-      ) : (
-        <FilterSwitch value={filter} onChange={setFilter} />
-      )}
-
-      {groups.length === 0 ? (
-        <View style={styles.empty}>
-          <Reni pose="wave" size={130} />
-          <Txt weight="semi" size={20} style={{ marginTop: 8 }}>
-            {activity.length === 0 ? 'Nothing here yet' : 'Nothing in this view'}
-          </Txt>
-          <Txt
-            size={15}
-            color={colors.muted}
-            style={{ textAlign: 'center', marginTop: 4, lineHeight: 22 }}
-          >
-            {activity.length === 0
-              ? 'Pay a shop or send money to a friend and it shows up here.'
-              : 'Try another filter.'}
-          </Txt>
-        </View>
-      ) : (
-        groups.map((g) => (
-          <View key={g.title} style={{ marginTop: 20 }}>
-            <View style={styles.dayHead}>
-              <Txt weight="semi" size={14} color={colors.muted}>
-                {g.title}
-              </Txt>
-              <Txt weight="semi" size={14} color={g.net >= 0n ? colors.positive : colors.muted}>
-                {formatUsd(g.net, { sign: true })}
-              </Txt>
-            </View>
-            <View style={styles.day}>
-              {g.entries.map((e, i) => (
-                <View
-                  key={e.id}
-                  style={[styles.dayRow, i < g.entries.length - 1 && styles.dayRule]}
-                >
-                  <EntryRow entry={e} />
-                </View>
-              ))}
-            </View>
-          </View>
-        ))
-      )}
     </ScrollView>
   )
 }
 
-function Legend({
-  color,
+function MonthButton({
+  icon,
   label,
-  value,
-  align,
+  disabled,
+  onPress,
 }: {
-  color: ColorValue
+  icon: 'back' | 'chevron'
   label: string
-  value: string
-  align?: 'right'
+  disabled: boolean
+  onPress: () => void
 }) {
   return (
-    <View style={{ alignItems: align === 'right' ? 'flex-end' : 'flex-start' }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
-        <Txt size={12} color={colors.onInk}>
-          {label}
-        </Txt>
-      </View>
-      <Txt weight="semi" size={16} color={colors.white}>
-        {value}
-      </Txt>
-    </View>
-  )
-}
-
-/** All / Money out / Money in, with a thumb that slides to the choice. */
-function FilterSwitch({ value, onChange }: { value: Filter; onChange: (f: Filter) => void }) {
-  const [w, setW] = useState(0)
-  const index = filters.findIndex((f) => f.key === value)
-  const x = useSharedValue(index)
-  useEffect(() => {
-    x.value = withTiming(index, { duration: 280, easing: Easing.bezier(0.32, 0.72, 0, 1) })
-  }, [index, x])
-  const thumb = useAnimatedStyle(() => ({
-    transform: [{ translateX: (x.value * w) / filters.length }],
-  }))
-  return (
-    <View
-      style={styles.filter}
-      onLayout={(e) => setW(e.nativeEvent.layout.width - 10)}
-      accessibilityRole="tablist"
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.round,
+        disabled && { opacity: 0.35 },
+        pressed && { transform: [{ scale: 0.94 }] },
+      ]}
     >
-      <Animated.View style={[styles.filterThumb, { width: w / filters.length }, thumb]} />
-      {filters.map((f) => {
-        const on = f.key === value
-        return (
-          <Pressable
-            key={f.key}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: on }}
-            onPress={() => {
-              void Haptics.selectionAsync()
-              onChange(f.key)
-            }}
-            style={styles.filterItem}
-          >
-            <Txt weight="semi" size={14} color={on ? colors.white : colors.ink}>
-              {f.label}
-            </Txt>
-          </Pressable>
-        )
-      })}
-    </View>
+      <Icon name={icon} size={18} />
+    </Pressable>
   )
 }
 
 const styles = StyleSheet.create({
-  month: { marginTop: 16, borderRadius: 28, backgroundColor: colors.fill, padding: 18 },
-  split: {
+  head: {
     flexDirection: 'row',
-    height: 12,
-    borderRadius: 6,
-    overflow: 'hidden',
-    gap: 3,
-    marginTop: 14,
-  },
-  splitIn: { backgroundColor: colors.tealLight, borderRadius: 6 },
-  splitOut: { backgroundColor: colors.coral, borderRadius: 6 },
-  legend: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 },
-  rule: { height: 1, backgroundColor: 'rgba(255,255,255,0.12)', marginVertical: 16 },
-  bars: {
-    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'flex-end',
-    marginTop: 10,
-    height: 112,
+    minHeight: 44,
   },
-  barCol: { alignItems: 'center', gap: 6, flex: 1 },
-  barTrack: { height: 90, justifyContent: 'flex-end', alignItems: 'center', gap: 2 },
-  bar: { width: 16, borderRadius: 5 },
-  barEmpty: { width: 16, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.14)' },
-  filter: {
-    marginTop: 16,
-    height: 42,
-    borderRadius: 21,
-    borderWidth: 2,
-    borderColor: colors.line,
+  round: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  totals: { flexDirection: 'row', gap: 16, marginTop: 2 },
+  showing: {
+    marginTop: 14,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: colors.surface,
     flexDirection: 'row',
-    padding: 3,
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
   },
-  filterThumb: {
-    position: 'absolute',
-    left: 3,
-    top: 3,
-    bottom: 3,
-    borderRadius: 17,
-    backgroundColor: colors.fill,
+  week: { flexDirection: 'row', gap: GAP, marginTop: 16, marginBottom: 6 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
+  cell: {
+    height: 62,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    paddingTop: 6,
   },
-  filterItem: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  cellOn: { backgroundColor: colors.coral },
+  today: { borderWidth: 1.5, borderColor: colors.coral },
+  future: {
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+  },
+  lock: { backgroundColor: colors.sunken, alignItems: 'center', justifyContent: 'center' },
   dayHead: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'baseline',
     marginBottom: 8,
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
   },
-  day: {
-    borderRadius: 22,
-    borderWidth: 2,
-    borderColor: colors.line,
-    backgroundColor: colors.surface,
-    paddingHorizontal: 14,
-  },
-  dayRow: { paddingVertical: 2 },
+  day: { borderRadius: 22, backgroundColor: colors.surface, paddingHorizontal: 14 },
   dayRule: { borderBottomWidth: 1, borderColor: colors.sunken },
-  empty: { alignItems: 'center', paddingTop: 36, paddingHorizontal: 20 },
+  empty: { alignItems: 'center', paddingTop: 28, paddingHorizontal: 20 },
   where: {
-    marginTop: 16,
-    borderRadius: 26,
-    borderWidth: 2,
-    borderColor: colors.line,
+    marginTop: 22,
+    borderRadius: 22,
     backgroundColor: colors.surface,
     padding: 14,
     paddingBottom: 8,
@@ -486,17 +503,5 @@ const styles = StyleSheet.create({
     borderRadius: 14,
   },
   whereRowOn: { backgroundColor: colors.paper },
-  whereDot: { width: 10, height: 10, borderRadius: 5 },
-  showing: {
-    marginTop: 16,
-    height: 42,
-    borderRadius: 21,
-    borderWidth: 2,
-    borderColor: colors.line,
-    backgroundColor: colors.surface,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 16,
-  },
+  dot: { width: 10, height: 10, borderRadius: 5 },
 })

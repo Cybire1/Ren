@@ -29,13 +29,15 @@ import { plainProblem, UNREACHABLE } from '@/lib/problem'
 import { load as loadSaved, save } from '@/lib/storage'
 import { colors } from '@/lib/theme'
 import { isUnnamed, useWallet } from '@/lib/wallet'
-import { CardArt } from '@/ui/art'
+import { CardArt, ShopBadge } from '@/ui/art'
 import { type CardDesign, CardDesignPicker, CardFace } from '@/ui/CardFace'
 import { dockClearance } from '@/ui/Dock'
 import { Icon, type IconName } from '@/ui/Icon'
 import { DollarCardRow } from '@/ui/Money'
 import { Snowfall } from '@/ui/motion'
 import { PillButton, Txt } from '@/ui/primitives'
+import { RenCardFace, RenCardSlot } from '@/ui/RenCard'
+import { Tray } from '@/ui/Tray'
 
 const limits = ['50', '100', '200', '500']
 const spring = { damping: 14, stiffness: 140 }
@@ -194,11 +196,10 @@ function TempoCards() {
     (k) => k.kind === 'card' && k.status !== 'revoked' && k.status !== 'pending',
   )
   const card = cards[Math.min(selected, Math.max(cards.length - 1, 0))] ?? null
-  const frozen = card?.status === 'frozen'
 
   const scroll = (children: ReactNode) => (
     <ScrollView
-      style={{ flex: 1, backgroundColor: frozen ? colors.sunken : colors.paper }}
+      style={{ flex: 1, backgroundColor: colors.paper }}
       contentContainerStyle={{
         paddingTop: insets.top + 8,
         paddingBottom: dockClearance + insets.bottom,
@@ -240,7 +241,7 @@ function TempoCards() {
   if (!card)
     return scroll(
       <>
-        <NoCard />
+        <TempoNoCard />
         <DollarCardRow />
       </>,
     )
@@ -287,12 +288,13 @@ function TempoCardView({
   const { keys } = useWallet()
   const { width } = useWindowDimensions()
   const reduced = useReducedMotion()
-  const cardW = width - 60
+  const cardW = width - 40
   const frozen = card.status === 'frozen'
   const expired = card.status === 'expired'
   const last4 = card.key_id?.slice(-4).toUpperCase() ?? '····'
   const [pending, setPending] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  const [limitOpen, setLimitOpen] = useState(false)
   const [taps, setTaps] = useState<KeyPaymentView[] | null>(null)
   // The taps didn't load (and none had): say so, rather than "Nothing yet".
   const [tapsFailed, setTapsFailed] = useState(false)
@@ -328,18 +330,6 @@ function TempoCardView({
     transform: [{ perspective: 900 }, { rotateX: `${rx.value}deg` }, { rotateY: `${ry.value}deg` }],
   }))
 
-  const frozenAt = useSharedValue(frozen ? 1 : 0)
-  useEffect(() => {
-    frozenAt.value = withTiming(frozen ? 1 : 0, {
-      duration: 320,
-      easing: Easing.bezier(0.32, 0.72, 0, 1),
-    })
-  }, [frozen, frozenAt])
-  const [trackW, setTrackW] = useState(0)
-  const thumb = useAnimatedStyle(() => ({
-    transform: [{ translateX: frozenAt.value * (trackW / 2) }],
-  }))
-
   const act = async (
     what: string,
     run: () => Promise<void>,
@@ -359,14 +349,12 @@ function TempoCardView({
     }
   }
 
-  const setFrozen = (next: boolean) => {
-    if (next === frozen) return
+  const toggleFrozen = () =>
     void act(
-      next ? 'freeze' : 'unfreeze',
-      () => (next ? keys.freeze(card) : keys.unfreeze(card)),
-      next ? Haptics.NotificationFeedbackType.Warning : Haptics.NotificationFeedbackType.Success,
+      frozen ? 'unfreeze' : 'freeze',
+      () => (frozen ? keys.unfreeze(card) : keys.freeze(card)),
+      frozen ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning,
     )
-  }
 
   const remove = () =>
     Alert.alert(
@@ -388,9 +376,14 @@ function TempoCardView({
 
   const limit = Number(card.limit)
   const left = card.remaining === null ? null : Number(card.remaining)
-  // Frozen, Tempo shows nothing left, which isn't spending: the meter rests until it's unfrozen.
-  const spent = left === null || frozen ? 0 : Math.max(0, limit - left)
   const renews = card.period_ends_at ? new Date(card.period_ends_at) : null
+  const span = card.period === 'week' ? 'this week' : 'today'
+  // Twenty ticks of what's left; frozen or ended, none are lit.
+  const lit =
+    frozen || expired || left === null || limit <= 0
+      ? 0
+      : Math.round(Math.min(1, left / limit) * TICKS)
+  const [whole, cents] = dollars(left === null ? null : String(frozen ? 0 : left)).split('.')
 
   return (
     <>
@@ -398,32 +391,43 @@ function TempoCardView({
         <Txt weight="bold" size={32} style={{ letterSpacing: -1 }}>
           Card
         </Txt>
-        <View
-          style={[
-            styles.status,
-            { backgroundColor: frozen || expired ? colors.fill : colors.teal },
-          ]}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Link another card"
+          onPress={() => router.push('/keys/card')}
+          style={({ pressed }) => [styles.round, pressed && styles.pressed]}
         >
-          <Icon name={frozen ? 'snow' : 'tap'} size={14} color={colors.white} />
-          <Txt weight="semi" size={13} color={colors.white}>
-            {frozen ? 'Frozen' : expired ? 'Expired' : 'Ready to tap'}
-          </Txt>
-        </View>
+          <Icon name="plus" size={19} />
+        </Pressable>
       </View>
 
       <GestureDetector gesture={tilt}>
-        <Animated.View style={[styles.hero, tilted]}>
-          <CardArt width={cardW} last4={last4} frozen={frozen} />
-          {frozen ? <Snowfall width={cardW + 20} height={cardW * 0.6} /> : null}
+        <Animated.View style={[styles.hero, { marginTop: 54 }, tilted]}>
+          <View>
+            <RenCardFace
+              width={cardW}
+              last4={last4}
+              limit={`${dollars(card.limit)} a ${card.period}`}
+              frozen={frozen || expired}
+              peek
+            />
+            {frozen ? (
+              <Snowfall width={cardW} height={cardW * 0.63} tint="rgba(255,255,255,0.55)" />
+            ) : null}
+          </View>
         </Animated.View>
       </GestureDetector>
-      <Txt size={13} color={colors.muted} style={{ textAlign: 'center', marginTop: 6 }}>
-        {frozen
-          ? 'Nobody can tap with it until you unfreeze it.'
-          : expired
-            ? 'Its key has ended. Link it again to keep paying with it.'
-            : `${card.label}. Tap it at any Ren till. Drag it to tilt it.`}
-      </Txt>
+      <View style={styles.state}>
+        <View
+          style={[
+            styles.stateDot,
+            { backgroundColor: frozen || expired ? colors.muted : colors.coral },
+          ]}
+        />
+        <Txt weight="medium" size={14} color={colors.muted}>
+          {frozen ? 'Frozen' : expired ? 'Ended' : 'Ready to tap'}
+        </Txt>
+      </View>
 
       {others.length > 1 ? (
         <View style={styles.picker}>
@@ -443,37 +447,35 @@ function TempoCardView({
         </View>
       ) : null}
 
-      <View style={styles.body}>
-        <View
-          style={styles.switch}
-          onLayout={(e) => setTrackW(e.nativeEvent.layout.width - 12)}
-          accessibilityRole="radiogroup"
-          accessibilityLabel="Card status"
-        >
-          <Animated.View
-            style={[
-              styles.thumb,
-              { width: trackW / 2, backgroundColor: frozen ? colors.fill : colors.teal },
-              thumb,
-            ]}
-          />
-          <Choice
-            icon="tap"
-            label="Active"
-            on={!frozen}
-            busy={pending === 'unfreeze'}
-            onPress={() => setFrozen(false)}
-          />
-          <Choice
-            icon="snow"
-            label="Frozen"
-            on={frozen}
-            busy={pending === 'freeze'}
-            onPress={() => setFrozen(true)}
-          />
-        </View>
+      <View style={styles.actions}>
+        <RoundAction
+          icon="snow"
+          label={frozen ? 'Unfreeze' : 'Freeze'}
+          lit={frozen}
+          busy={pending === 'freeze' || pending === 'unfreeze'}
+          disabled={expired || pending !== null}
+          onPress={toggleFrozen}
+        />
+        <RoundAction
+          icon="gauge"
+          label="Limit"
+          disabled={frozen || expired || pending !== null}
+          onPress={() => {
+            void Haptics.selectionAsync()
+            setLimitOpen(true)
+          }}
+        />
+        <RoundAction
+          icon="trash"
+          label="Remove"
+          busy={pending === 'remove'}
+          disabled={pending !== null}
+          onPress={remove}
+        />
+      </View>
 
-        {problem ? (
+      <View style={styles.body}>
+        {problem && !limitOpen ? (
           <View style={styles.problem}>
             <Icon name="info" size={18} color={colors.danger} />
             <Txt weight="medium" size={14} color={colors.danger} style={{ flex: 1 }}>
@@ -482,146 +484,73 @@ function TempoCardView({
           </View>
         ) : null}
 
-        <View style={styles.section}>
-          <View style={styles.limitHead}>
-            <View>
-              <Txt size={13} color={colors.muted}>
-                Daily limit
-              </Txt>
-              <Txt weight="bold" size={28} style={{ letterSpacing: -0.8 }}>
-                {dollars(card.limit)}
-                <Txt size={15} color={colors.muted}>
-                  {'  '}a {card.period}
-                </Txt>
-              </Txt>
-            </View>
-            <Txt size={13} color={colors.muted} style={{ textAlign: 'right' }}>
-              {frozen
-                ? 'Paused'
-                : `${dollars(String(spent))} spent\n${card.period === 'day' ? 'today' : 'this week'}`}
+        <View
+          style={styles.left}
+          accessible
+          accessibilityLabel={
+            frozen
+              ? 'Frozen. It can’t spend until you unfreeze it.'
+              : `${dollars(left === null ? null : String(left))} left of ${dollars(card.limit)} ${span}`
+          }
+        >
+          <View style={styles.leftHead}>
+            <Txt weight="medium" size={14} color={colors.muted}>
+              {frozen ? 'Frozen' : expired ? 'Ended' : `Left ${span}`}
             </Txt>
+            {renews && !frozen && !expired ? (
+              <Txt weight="medium" size={14} color={colors.muted}>
+                Refills {whenRenews(renews)}
+              </Txt>
+            ) : null}
           </View>
-          <View style={styles.meter}>
-            <View
-              style={[
-                styles.meterFill,
-                { width: `${Math.max(2, Math.min(100, (spent / (limit || 1)) * 100))}%` },
-              ]}
-            />
+          <Txt weight="bold" size={30} style={{ letterSpacing: -0.9, marginTop: 6 }}>
+            {whole}
+            {cents ? (
+              <Txt weight="bold" size={19}>
+                .{cents}
+              </Txt>
+            ) : null}
+            <Txt weight="medium" size={15} color={colors.muted}>
+              {'  '}of {dollars(card.limit)}
+            </Txt>
+          </Txt>
+          <View style={styles.meterRow}>
+            {Array.from({ length: TICKS }, (_, i) => (
+              <View
+                // biome-ignore lint/suspicious/noArrayIndexKey: the ticks are a fixed row with nothing else to key by
+                key={i}
+                style={[
+                  styles.meterTick,
+                  { backgroundColor: i < lit ? colors.coral : colors.raised },
+                ]}
+              />
+            ))}
           </View>
-          <View style={styles.ticks}>
-            {tempoLimits.map((l) => {
-              const on = Number(l) === limit
-              return (
-                <Pressable
-                  key={l}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: on, busy: pending === `limit:${l}` }}
-                  accessibilityLabel={`$${l} a day`}
-                  disabled={on || pending !== null || frozen || expired}
-                  onPress={() => {
-                    void Haptics.selectionAsync()
-                    void act(`limit:${l}`, () => keys.setLimit(card, l))
-                  }}
-                  hitSlop={6}
-                  style={[
-                    styles.tick,
-                    on && styles.tickOn,
-                    (frozen || expired) && !on && { opacity: 0.4 },
-                  ]}
-                >
-                  {pending === `limit:${l}` ? (
-                    <ActivityIndicator color={colors.ink} size="small" />
-                  ) : (
-                    <Txt weight="semi" size={14} color={on ? colors.white : colors.ink}>
-                      ${l}
-                    </Txt>
-                  )}
-                </Pressable>
-              )
-            })}
-          </View>
-          <Txt size={12} color={colors.muted} style={{ marginTop: 10, lineHeight: 17 }}>
+          <Txt size={12} color={colors.muted} style={{ marginTop: 10 }}>
             {frozen
-              ? 'Frozen: its limit on Tempo is zero until you unfreeze it.'
-              : `It can spend ${dollars(left === null ? null : String(left))} more${
-                  renews ? `, and the limit renews ${whenRenews(renews)}` : ' today'
-                }. It’s kept on ${chainName}, so only your Face ID can change it.`}
+              ? 'Nobody can tap with it until you unfreeze it.'
+              : `Kept on ${chainName}. Only your Face ID can change it.`}
           </Txt>
         </View>
 
-        <View style={[styles.section, { padding: 0 }]}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={frozen || pending !== null}
-            onPress={() => setFrozen(true)}
-            style={({ pressed }) => pressed && { opacity: 0.7 }}
-          >
-            <Row
-              icon="snow"
-              tint={colors.coralSoft}
-              label="Report lost"
-              value={frozen ? 'Frozen. Unfreeze it if you find it.' : 'Freezes it straight away'}
-            >
-              <Icon name="arrow" size={17} />
-            </Row>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push('/keys/card')}
-            style={({ pressed }) => pressed && { opacity: 0.7 }}
-          >
-            <Row
-              icon="plus"
-              tint={colors.sunken}
-              label="Link another card"
-              value="Each with its own daily limit"
-            >
-              <Icon name="arrow" size={17} />
-            </Row>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            disabled={pending !== null}
-            onPress={remove}
-            style={({ pressed }) => pressed && { opacity: 0.7 }}
-          >
-            <Row
-              icon="trash"
-              tint={colors.sunken}
-              label="Remove card"
-              value="Tempo revokes its key for good"
-              last
-            >
-              {pending === 'remove' ? (
-                <ActivityIndicator color={colors.ink} />
-              ) : (
-                <Icon name="arrow" size={17} />
-              )}
-            </Row>
-          </Pressable>
-        </View>
-
-        <View style={styles.section}>
-          <Txt weight="semi" size={17}>
-            Recent taps
+        <Txt weight="medium" size={13} color={colors.muted} style={{ marginTop: 8 }}>
+          Recent taps
+        </Txt>
+        {taps === null && tapsFailed ? (
+          <Txt size={14} color={colors.muted}>
+            Your taps didn’t load. Ren keeps trying.
           </Txt>
-          {taps === null && tapsFailed ? (
-            <Txt size={14} color={colors.muted} style={{ marginTop: 6 }}>
-              Your taps didn’t load. Ren keeps trying.
-            </Txt>
-          ) : taps === null ? (
-            <ActivityIndicator color={colors.ink} style={{ marginTop: 10 }} />
-          ) : taps.length === 0 ? (
-            <Txt size={14} color={colors.muted} style={{ marginTop: 6 }}>
-              Nothing yet. Taps show up here the moment they’re paid.
-            </Txt>
-          ) : (
-            taps.map((t) => (
-              <View key={t.id} style={styles.tap}>
-                <View style={[styles.rowIcon, { backgroundColor: colors.tealSoft }]}>
-                  <Icon name="tap" size={18} />
-                </View>
+        ) : taps === null ? (
+          <ActivityIndicator color={colors.ink} style={{ alignSelf: 'flex-start' }} />
+        ) : taps.length === 0 ? (
+          <Txt size={14} color={colors.muted}>
+            Nothing yet. Taps show up here the moment they’re paid.
+          </Txt>
+        ) : (
+          <View>
+            {taps.map((t, i) => (
+              <View key={t.id} style={[styles.tap, i < taps.length - 1 && styles.tapRule]}>
+                <ShopBadge size={40} />
                 <View style={{ flex: 1 }}>
                   <Txt weight="semi" size={15} numberOfLines={1}>
                     {t.description ?? 'A Ren till'}
@@ -638,9 +567,158 @@ function TempoCardView({
                   −{dollars(t.amount)}
                 </Txt>
               </View>
-            ))
-          )}
+            ))}
+          </View>
+        )}
+      </View>
+
+      <Tray open={limitOpen} onClose={() => setLimitOpen(false)}>
+        <Txt weight="bold" size={22} style={{ letterSpacing: -0.5 }}>
+          {card.period === 'week' ? 'Weekly limit' : 'Daily limit'}
+        </Txt>
+        <Txt size={14} color={colors.muted} style={{ marginTop: 4 }}>
+          Kept on {chainName}. Your Face ID changes it.
+        </Txt>
+        <View style={styles.limits}>
+          {tempoLimits.map((l) => {
+            const on = Number(l) === limit
+            return (
+              <Pressable
+                key={l}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: on, busy: pending === `limit:${l}` }}
+                accessibilityLabel={`$${l} a ${card.period}`}
+                disabled={on || pending !== null}
+                onPress={() => {
+                  void Haptics.selectionAsync()
+                  void act(`limit:${l}`, async () => {
+                    await keys.setLimit(card, l)
+                    setLimitOpen(false)
+                  })
+                }}
+                style={({ pressed }) => [
+                  styles.limit,
+                  on && styles.limitOn,
+                  pressed && styles.pressed,
+                ]}
+              >
+                {pending === `limit:${l}` ? (
+                  <ActivityIndicator color={colors.ink} size="small" />
+                ) : (
+                  <Txt weight="bold" size={17} color={on ? ON_RASP : colors.ink}>
+                    ${l}
+                  </Txt>
+                )}
+              </Pressable>
+            )
+          })}
         </View>
+        {problem ? (
+          <Txt weight="medium" size={14} color={colors.danger} style={{ marginTop: 12 }}>
+            {problem}
+          </Txt>
+        ) : null}
+      </Tray>
+    </>
+  )
+}
+
+const TICKS = 20
+/** Ink on raspberry. */
+const ON_RASP = colors.dark
+
+/** A round button with its label under it: freeze, limit, remove. */
+function RoundAction({
+  icon,
+  label,
+  onPress,
+  lit,
+  busy,
+  disabled,
+}: {
+  icon: IconName
+  label: string
+  onPress: () => void
+  lit?: boolean
+  busy?: boolean
+  disabled?: boolean
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled, busy: !!busy }}
+      disabled={disabled}
+      onPress={onPress}
+      style={[styles.action, disabled && !busy && { opacity: 0.4 }]}
+    >
+      {({ pressed }) => (
+        <>
+          <View
+            style={[
+              styles.actionDisc,
+              lit && { backgroundColor: colors.coral },
+              pressed && { transform: [{ scale: 0.94 }] },
+            ]}
+          >
+            {busy ? (
+              <ActivityIndicator color={lit ? ON_RASP : colors.ink} />
+            ) : (
+              <Icon name={icon} size={22} color={lit ? ON_RASP : colors.ink} />
+            )}
+          </View>
+          <Txt weight="medium" size={12} color={colors.muted}>
+            {label}
+          </Txt>
+        </>
+      )}
+    </Pressable>
+  )
+}
+
+/** No card yet: the card's outline with Reni over it, what it does, and the way to link one. */
+function TempoNoCard() {
+  const { width } = useWindowDimensions()
+  return (
+    <>
+      <View style={styles.head}>
+        <Txt weight="bold" size={32} style={{ letterSpacing: -1 }}>
+          Card
+        </Txt>
+      </View>
+      <View style={[styles.hero, { marginTop: 64 }]}>
+        <RenCardSlot width={width - 40} caption="Hold the card to your phone" />
+      </View>
+      <View style={styles.body}>
+        <Txt weight="bold" size={26} style={{ letterSpacing: -0.8, lineHeight: 31, marginTop: 8 }}>
+          Pay with a tap.{'\n'}Phone stays in your pocket.
+        </Txt>
+        <View style={styles.chips}>
+          {(
+            [
+              ['stall', 'Any Ren till'],
+              ['gauge', `Daily limit on ${chainName}`],
+              ['snow', 'Freeze in a second'],
+            ] as [IconName, string][]
+          ).map(([icon, text]) => (
+            <View key={text} style={styles.chip}>
+              <Icon name={icon} size={15} color={colors.coral} />
+              <Txt weight="medium" size={13}>
+                {text}
+              </Txt>
+            </View>
+          ))}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/keys/card')}
+          style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+        >
+          <Icon name="tap" size={20} color={ON_RASP} strokeWidth={2.4} />
+          <Txt weight="bold" size={17} color={ON_RASP}>
+            Link a Ren Card
+          </Txt>
+        </Pressable>
       </View>
     </>
   )
@@ -1244,5 +1322,67 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tap: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12 },
+  tap: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },
+  tapRule: { borderBottomWidth: 1, borderColor: colors.rule },
+  round: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pressed: { opacity: 0.75, transform: [{ scale: 0.97 }] },
+  state: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 14,
+  },
+  stateDot: { width: 7, height: 7, borderRadius: 4 },
+  actions: { flexDirection: 'row', justifyContent: 'center', gap: 34, marginTop: 18 },
+  action: { alignItems: 'center', gap: 8 },
+  actionDisc: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  left: { borderRadius: 22, backgroundColor: colors.surface, padding: 16 },
+  leftHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  meterRow: { flexDirection: 'row', gap: 3, marginTop: 12 },
+  meterTick: { flex: 1, height: 26, borderRadius: 4 },
+  limits: { flexDirection: 'row', gap: 8, marginTop: 18 },
+  limit: {
+    flex: 1,
+    height: 52,
+    borderRadius: 18,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  limitOn: { backgroundColor: colors.coral },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
+  chip: {
+    height: 32,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  link: {
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: colors.coral,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    marginTop: 6,
+  },
 })

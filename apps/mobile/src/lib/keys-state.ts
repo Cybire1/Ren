@@ -5,6 +5,7 @@ import {
   keyScopes,
   walletSignInMessage,
 } from '@kova/tempo'
+import * as SecureStore from 'expo-secure-store'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 import { type Address, getAddress, type Hex, type LocalAccount } from 'viem'
@@ -13,6 +14,7 @@ import { publicClient, walletClient } from './chain-tempo'
 import { apiUrl, onTempo, webUrl } from './config'
 import { heldKeys, keepKey, makeKey, spendingAccount } from './held-keys'
 import { UNREACHABLE } from './problem'
+import { onSessionChange, sessionAccount } from './session'
 
 /**
  * Keys (the API's services/keys.ts), for the wallet: everything that can spend its dollars short of
@@ -22,6 +24,9 @@ import { UNREACHABLE } from './problem'
  * The wallet signs in to its keys once (a signed message, no money moves) and keeps the token in
  * memory. Putting a key on-chain, freezing it and removing it are transactions the wallet's own key
  * signs, through Ren's relay, so they cost nothing; the API only records and checks them.
+ *
+ * Seeing them takes no Face ID: the sign-in also gives a view token that only reads, kept in the
+ * Keychain for thirty days and renewed whenever Face ID opens the wallet for anything else.
  */
 
 export type KeyKind = 'agent' | 'allowance' | 'card'
@@ -194,6 +199,27 @@ async function call<T>(
   return body as T
 }
 
+interface SignedIn {
+  token: string
+  expires_at: string
+  /** Older servers don't send one: the list then shows only while signed in. */
+  view_token?: string
+  view_expires_at?: string
+}
+
+/** The view token (it only reads the wallet's keys), kept in the Keychain without Face ID. */
+type Pass = { token: string; expires: number }
+const VIEW = 'ren.keys.view'
+const DAY_MS = 86_400_000
+
+async function keptView(address: Address): Promise<Pass | null> {
+  const raw = await SecureStore.getItemAsync(VIEW).catch(() => null)
+  const [owner, token, expires] = raw?.split(' ') ?? []
+  if (!token || owner?.toLowerCase() !== address.toLowerCase()) return null
+  const pass = { token, expires: Number(expires) }
+  return pass.expires > Date.now() + 60_000 ? pass : null
+}
+
 const randomHex = (bytes: number) =>
   Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) =>
     b.toString(16).padStart(2, '0'),
@@ -218,6 +244,7 @@ export function useKeys({
   const [received, setReceived] = useState<KeyView[]>([])
   const [approvals, setApprovals] = useState<KeyPaymentView[]>([])
   const session = useRef<{ token: string; expires: number } | null>(null)
+  const view = useRef<Pass | null>(null)
   const [held, setHeld] = useState<HeldAllowance[]>([])
 
   // The allowances this phone holds the key for, and what the chain says each can spend now.
@@ -272,36 +299,95 @@ export function useKeys({
     setReceived([])
     setApprovals([])
     session.current = null
-    setStatus('signed-out')
+    view.current = null
+    // Opening until the Keychain answers, so nothing asks for Face ID in the meantime.
+    setStatus(address ? 'signing-in' : 'signed-out')
+    if (!address) return
+    let live = true
+    // A kept view token shows who can spend straight away, with no Face ID.
+    void keptView(address).then((pass) => {
+      if (!live) return
+      if (pass) view.current = pass
+      setStatus((now) =>
+        now !== 'signing-in' ? now : view.current || session.current ? 'ready' : 'signed-out',
+      )
+    })
+    return () => {
+      live = false
+    }
   }, [address])
 
-  const token = useCallback(async (): Promise<string> => {
-    if (!address) throw new Error('Open your wallet first.')
-    if (session.current && session.current.expires > Date.now() + 60_000)
-      return session.current.token
-    setStatus('signing-in')
-    try {
-      const account = await unlockKey(0n)
+  const forgetView = useCallback(() => {
+    view.current = null
+    void SecureStore.deleteItemAsync(VIEW).catch(() => {})
+  }, [])
+
+  /** Signs in with `account` (no prompt of its own), keeping the view token that comes with it. */
+  const signInWith = useCallback(
+    async (account: LocalAccount): Promise<string> => {
+      if (!address) throw new Error('Open your wallet first.')
       const message = walletSignInMessage({
         address,
         issuedAt: new Date().toISOString(),
         nonce: randomHex(16),
       })
-      const signed = await call<{ token: string; expires_at: string }>(
-        `wallets/${address}/keys/sign-in`,
-        {
-          method: 'POST',
-          body: { message, signature: await account.signMessage({ message }) },
-        },
-      )
+      const signed = await call<SignedIn>(`wallets/${address}/keys/sign-in`, {
+        method: 'POST',
+        body: { message, signature: await account.signMessage({ message }) },
+      })
       session.current = { token: signed.token, expires: Date.parse(signed.expires_at) }
+      if (signed.view_token && signed.view_expires_at) {
+        const pass = { token: signed.view_token, expires: Date.parse(signed.view_expires_at) }
+        view.current = pass
+        await SecureStore.setItemAsync(VIEW, `${address} ${pass.token} ${pass.expires}`).catch(
+          () => {},
+        )
+      }
       setStatus('ready')
       return signed.token
+    },
+    [address],
+  )
+
+  const token = useCallback(async (): Promise<string> => {
+    if (!address) throw new Error('Open your wallet first.')
+    if (session.current && session.current.expires > Date.now() + 60_000)
+      return session.current.token
+    // With the list already showing, it stays up while Face ID asks.
+    if (!view.current) setStatus('signing-in')
+    try {
+      return await signInWith(await unlockKey(0n))
     } catch (error) {
-      setStatus(error instanceof KeysError && error.status === 409 ? 'unavailable' : 'signed-out')
+      setStatus(
+        error instanceof KeysError && error.status === 409
+          ? 'unavailable'
+          : view.current
+            ? 'ready'
+            : 'signed-out',
+      )
       throw error
     }
-  }, [address, unlock, unlockKey])
+  }, [address, signInWith, unlockKey])
+
+  // Whenever Face ID opens the wallet for anything (a payment, a send), sign in to the keys too,
+  // with the same open session and no second prompt, so the view token stays fresh.
+  const renewing = useRef(false)
+  useEffect(() => {
+    if (!address) return
+    return onSessionChange(() => {
+      const account = sessionAccount(0n)
+      if (!account || renewing.current) return
+      const signedIn = session.current && session.current.expires > Date.now() + 60_000
+      const fresh = view.current && view.current.expires > Date.now() + 7 * DAY_MS
+      if (signedIn && fresh) return
+      renewing.current = true
+      void signInWith(account)
+        .catch(() => {})
+        .finally(() => {
+          renewing.current = false
+        })
+    })
+  }, [address, signInWith])
 
   const tokenIfOpen = useCallback(
     (): string | null =>
@@ -326,17 +412,27 @@ export function useKeys({
     [token],
   )
 
+  // The list reads with the sign-in while it's open, else with the view token: never with Face ID.
   const refresh = useCallback(async () => {
-    if (!address || !session.current) return
-    const list = await authed<{
-      given: KeyView[]
-      received: KeyView[]
-      approvals: KeyPaymentView[]
-    }>(`wallets/${address}/keys`)
+    if (!address) return
+    const reader = tokenIfOpen() ?? view.current?.token
+    if (!reader) return
+    type List = { given: KeyView[]; received: KeyView[]; approvals: KeyPaymentView[] }
+    let list: List
+    try {
+      list = await call<List>(`wallets/${address}/keys`, { token: reader })
+    } catch (error) {
+      if (error instanceof KeysError && error.status === 401) {
+        if (reader === view.current?.token) forgetView()
+        else session.current = null
+        if (!session.current && !view.current) setStatus('signed-out')
+      }
+      throw error
+    }
     setGiven(list.given)
     setReceived(list.received)
     setApprovals(list.approvals)
-  }, [address, authed])
+  }, [address, forgetView, tokenIfOpen])
 
   // While signed in, keep the list fresh, so an agent's question shows up within seconds.
   useEffect(() => {
@@ -599,14 +695,16 @@ export function useKeys({
     [address, authed],
   )
 
+  // What a key paid is a read too: the view token opens it, so it never asks for Face ID.
   const payments = useCallback(
     async (key: KeyView) => {
       if (!address) return []
-      return (
-        await authed<{ data: KeyPaymentView[] }>(`wallets/${address}/keys/${key.id}/payments`)
-      ).data
+      const path = `wallets/${address}/keys/${key.id}/payments`
+      const reader = tokenIfOpen() ?? view.current?.token
+      if (!reader) return (await authed<{ data: KeyPaymentView[] }>(path)).data
+      return (await call<{ data: KeyPaymentView[] }>(path, { token: reader })).data
     },
-    [address, authed],
+    [address, authed, tokenIfOpen],
   )
 
   const answer = useCallback(

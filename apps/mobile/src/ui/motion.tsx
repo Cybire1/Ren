@@ -14,6 +14,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { colors } from '@/lib/theme'
 import { Coin, Flake, Sparkle } from './art'
+import { Icon } from './Icon'
 
 type Point = { x: number; y: number }
 
@@ -277,7 +278,16 @@ export function Bounce({ children, style }: { children: ReactNode; style?: Style
 }
 
 /** Snow drifting down over a frozen thing: single flakes, each on its own speed and sway. */
-export function Snowfall({ width, height }: { width: number; height: number }) {
+/** `tint` draws plain flakes in that colour instead of the painted ones. */
+export function Snowfall({
+  width,
+  height,
+  tint,
+}: {
+  width: number
+  height: number
+  tint?: ColorValue
+}) {
   const flakes = [
     { x: 0.08, size: 16, delay: 0, dur: 6200 },
     { x: 0.22, size: 22, delay: 2400, dur: 7400 },
@@ -301,7 +311,11 @@ export function Snowfall({ width, height }: { width: number; height: number }) {
           duration={f.dur}
           height={height}
         >
-          <Flake i={i} size={f.size} />
+          {tint ? (
+            <Icon name="snow" size={f.size} color={tint} strokeWidth={1.8} />
+          ) : (
+            <Flake i={i} size={f.size} />
+          )}
         </Falling>
       ))}
     </View>
