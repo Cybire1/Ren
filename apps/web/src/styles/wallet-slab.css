@@ -2470,6 +2470,117 @@ button.vault-pill:disabled {
   text-decoration: none;
 }
 
+/* Your picture (components/wallet/profile.tsx PictureTray) */
+.yp-seg,
+.yp-swatches,
+.yp-emoji {
+  min-width: 0;
+  margin-right: 0;
+  margin-bottom: 0;
+  margin-left: 0;
+  border: 0;
+}
+
+.yp-pic-face {
+  display: flex;
+  justify-content: center;
+  margin-top: 0.25rem;
+}
+
+.yp-pic .yp-tray-line,
+.yp-pic .yp-tray-fine {
+  text-align: center;
+}
+
+.yp-seg {
+  display: flex;
+  height: 2.5rem;
+  margin-top: 1rem;
+  padding: 3px;
+  border-radius: 1.25rem;
+  background: #232022;
+}
+
+.yp-seg button {
+  flex: 1;
+  border: 0;
+  border-radius: 1.0625rem;
+  background: none;
+  color: #9c9497;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.yp-seg button[aria-pressed="true"] {
+  background: #353033;
+  color: #eeecea;
+  font-weight: 600;
+}
+
+.yp-swatches {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 1rem;
+  padding: 0 0.25rem;
+}
+
+.yp-swatch {
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.yp-swatch:active {
+  transform: scale(0.94);
+}
+
+.yp-swatch[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 3px #161616,
+    0 0 0 5px var(--rasp);
+}
+
+.yp-emoji {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 1rem;
+  padding: 0;
+}
+
+.yp-emoji button {
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 0.875rem;
+  background: #232022;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.yp-emoji button:active {
+  transform: scale(0.94);
+}
+
+.yp-emoji button[aria-pressed="true"] {
+  background: #2a2527;
+  box-shadow: inset 0 0 0 2px var(--rasp);
+}
+
+.yp-pic .kd-go {
+  margin-top: 1.25rem;
+}
+
 /* ── The shop's day (components/shop-day.tsx, overview-live.tsx) ───────────────────────────── */
 
 .sd {

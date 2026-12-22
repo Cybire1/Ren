@@ -17,12 +17,16 @@ export interface VaultPerson {
   address: string
   name: string
   currency?: string
+  /** Their picture's code (@kova/monad avatar.ts), from their link. */
+  pic?: string
 }
 
 export interface VaultContents {
   v: 1
   name: string
   currency: string
+  /** Your picture's code (@kova/monad avatar.ts). None means your Gummy. */
+  pic?: string
   contacts: VaultPerson[]
 }
 

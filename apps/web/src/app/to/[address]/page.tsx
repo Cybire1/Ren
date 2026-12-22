@@ -55,7 +55,7 @@ export default async function PayPersonPage(props: Props) {
     <main className="to-page">
       <Brand />
       <div className="to-card">
-        <Avatar name={name} id={person.address} size={88} />
+        <Avatar name={name} id={person.address} pic={person.pic} size={88} />
         <p className="to-ask">{person.amount ? `${name} asked you for` : `Pay ${name}`}</p>
         {person.amount ? (
           <p className="w-code-amount">

@@ -1,5 +1,13 @@
 'use client'
 
+import {
+  gummyOf,
+  PICTURE_EMOJI,
+  PICTURE_TONES,
+  type Picture,
+  pictureCode,
+  readPicture,
+} from '@kova/monad'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { type ReactNode, useEffect, useState } from 'react'
@@ -16,7 +24,7 @@ import {
 import { SESSION_IDLE_MS, SESSION_LIMIT, TAP_LIMIT, useSessionState } from '@/lib/wallet/session'
 import { ScreenHead } from './activity'
 import { short, useWallet } from './provider'
-import { PassCode, Tray } from './ui'
+import { Avatar, Face, PassCode, Tray } from './ui'
 
 /** A smaller name when its longest word wouldn't fit beside the code at full size. */
 function nameSize(name: string): string | undefined {
@@ -51,7 +59,7 @@ export function Profile() {
   const router = useRouter()
   const [origin, setOrigin] = useState(homeSite)
   const [forgetting, setForgetting] = useState(false)
-  const [tray, setTray] = useState<'passkey' | 'tempo' | null>(null)
+  const [tray, setTray] = useState<'passkey' | 'tempo' | 'picture' | null>(null)
   useEffect(() => setOrigin(window.location.origin), [])
   if (!profile) return null
   // A Tempo Account (Sign in with Tempo): Tempo holds its keys, so the passkey features stay off.
@@ -63,6 +71,7 @@ export function Profile() {
     address: profile.address,
     name: profile.name,
     currency: profile.currency,
+    pic: profile.pic,
   })
   const money = currencyInfo[profile.currency]
   const clock = `${Math.floor(session.msLeft / 60_000)}:${Math.floor(
@@ -127,6 +136,13 @@ export function Profile() {
       </div>
 
       <div className="yp-group">
+        <Row
+          icon="user"
+          lead={<Avatar name={profile.name || 'You'} id={profile.address} size={34} />}
+          label="Picture"
+          onClick={() => setTray('picture')}
+          value={<span className="yp-value">{PICTURE_KIND[readPicture(profile.pic).kind]}</span>}
+        />
         {ren ? (
           <Row
             icon="face"
@@ -289,6 +305,12 @@ export function Profile() {
         </Tray>
       ) : null}
 
+      {tray === 'picture' ? (
+        <Tray label="Your picture" locked={false} onClose={() => setTray(null)}>
+          {(close) => <PictureTray close={close} />}
+        </Tray>
+      ) : null}
+
       {tray === 'tempo' ? (
         <Tray label="Your Tempo account" locked={false} onClose={() => setTray(null)}>
           {(close) => (
@@ -326,15 +348,107 @@ export function Profile() {
   )
 }
 
-/** One row of a group: an icon in a disc, the label, its value on the right, a chevron. */
+const PICTURE_KIND = { gummy: 'Gummy', initials: 'Initials', emoji: 'Emoji' } as const
+
+/**
+ * Choosing your picture: your Gummy (the default, from your address), your initials or an emoji,
+ * each on a colour. Your code and pay link carry it, and your vault keeps it.
+ */
+function PictureTray({ close }: { close: () => void }) {
+  const { profile, setPicture } = useWallet()
+  const [draft, setDraft] = useState<Picture>(() => readPicture(profile?.pic))
+  if (!profile) return null
+  const own = gummyOf(profile.address).tone
+  const tone = draft.kind === 'gummy' ? own : draft.tone
+  const choose = (kind: Picture['kind']) =>
+    setDraft(
+      kind === 'gummy'
+        ? { kind }
+        : kind === 'initials'
+          ? { kind, tone }
+          : { kind, tone, emoji: draft.kind === 'emoji' ? draft.emoji : 0 },
+    )
+  return (
+    <div className="yp-tray yp-pic">
+      <div className="kd-tray-head">
+        <strong>Your picture</strong>
+        <button type="button" className="kd-close" aria-label="Close" onClick={close}>
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+      <div className="yp-pic-face">
+        <Face picture={draft} seed={profile.address} name={profile.name || 'You'} size={104} />
+      </div>
+      <p className="yp-tray-line">Your code and pay link carry it.</p>
+      <fieldset className="yp-seg" aria-label="Kind of picture">
+        {(['gummy', 'initials', 'emoji'] as const).map((kind) => (
+          <button
+            key={kind}
+            type="button"
+            aria-pressed={draft.kind === kind}
+            onClick={() => choose(kind)}
+          >
+            {PICTURE_KIND[kind]}
+          </button>
+        ))}
+      </fieldset>
+      {draft.kind === 'gummy' ? (
+        <p className="yp-tray-fine">Made from your address, so it’s the same everywhere.</p>
+      ) : (
+        <fieldset className="yp-swatches" aria-label="Colour">
+          {PICTURE_TONES.map((t, i) => (
+            <button
+              key={t.body}
+              type="button"
+              className="yp-swatch"
+              aria-pressed={draft.tone === i}
+              aria-label={`Colour ${i + 1}`}
+              style={{ background: t.body }}
+              onClick={() => setDraft({ ...draft, tone: i })}
+            />
+          ))}
+        </fieldset>
+      )}
+      {draft.kind === 'emoji' ? (
+        <fieldset className="yp-emoji" aria-label="Emoji">
+          {PICTURE_EMOJI.map((emoji, i) => (
+            <button
+              key={emoji}
+              type="button"
+              aria-pressed={draft.emoji === i}
+              onClick={() => setDraft({ ...draft, emoji: i })}
+            >
+              {emoji}
+            </button>
+          ))}
+        </fieldset>
+      ) : null}
+      <button
+        type="button"
+        className="kd-go"
+        onClick={() => {
+          setPicture(pictureCode(draft))
+          close()
+        }}
+      >
+        Save
+      </button>
+    </div>
+  )
+}
+
+/** One row of a group: an icon in a disc (or a picture), the label, its value on the right, a chevron. */
 function Row({
   icon,
+  lead,
   label,
   value,
   href,
   onClick,
 }: {
   icon: IconName
+  /** Shown in place of the icon's disc, such as your picture. */
+  lead?: ReactNode
   label: string
   value?: ReactNode
   href?: string
@@ -342,9 +456,11 @@ function Row({
 }) {
   const body = (
     <>
-      <span className="yp-row-disc">
-        <Icon name={icon} size={17} />
-      </span>
+      {lead ?? (
+        <span className="yp-row-disc">
+          <Icon name={icon} size={17} />
+        </span>
+      )}
       <span className="yp-row-label">{label}</span>
       {value}
       <Icon name="chevron" size={16} />

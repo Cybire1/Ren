@@ -1,9 +1,11 @@
 'use client'
 
+import { readPicture } from '@kova/monad'
 import Link from 'next/link'
 import QRCode from 'qrcode'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
-import { Art, type ArtName, Icon } from '@/components/brand'
+import { Art, Icon } from '@/components/brand'
+import { Face } from '@/components/gummy'
 import { Odometer } from '@/components/odometer'
 import {
   baseToNumber,
@@ -14,37 +16,29 @@ import {
   type Key,
   type Rates,
 } from '@/lib/wallet/money'
+import { usePictures } from './pictures'
+
+export { Face }
+
 import { type Entry, isUnnamed, useWallet } from './provider'
 
-/** FNV-1a over the lowercased address, as the app picks faces: the same person looks the same everywhere. */
-function hash(text: string) {
-  let h = 0x811c9dc5
-  for (const c of text.toLowerCase()) {
-    h ^= c.charCodeAt(0)
-    h = Math.imul(h, 0x01000193) >>> 0
-  }
-  return h
-}
-
-const FACES: ArtName[] = [
-  'avatar-1',
-  'avatar-2',
-  'avatar-3',
-  'avatar-4',
-  'avatar-5',
-  'avatar-6',
-  'avatar-7',
-]
-
-export function Avatar({ name, id, size = 56 }: { name: string; id?: string; size?: number }) {
-  return (
-    <Art
-      name={FACES[hash(id || name || '?') % FACES.length] ?? 'avatar-1'}
-      size={size}
-      className="w-face"
-      alt=""
-    />
-  )
+/** Someone's picture: the one they chose, if their link carried it, or else their Gummy. */
+export function Avatar({
+  name,
+  id,
+  size = 56,
+  pic,
+}: {
+  name: string
+  id?: string
+  size?: number
+  /** A picture code to use, such as the one a pay link carries; otherwise it's looked up by `id`. */
+  pic?: string
+}) {
+  const pictures = usePictures()
+  const seed = id || name || '?'
+  const code = pic ?? pictures.get(seed.toLowerCase())
+  return <Face picture={readPicture(code)} seed={seed} name={name} size={size} />
 }
 
 export function EntryBadge({ entry, size = 44 }: { entry: Entry; size?: number }) {

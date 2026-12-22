@@ -1,4 +1,5 @@
 export * from './authorization.js'
+export * from './avatar.js'
 export * from './card.js'
 export * from './halo.js'
 export * from './memo.js'

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 import type { CSSProperties, ReactNode } from 'react'
+import { Face, GUMMY } from '@/components/gummy'
 import { HomeMotion } from '@/components/home-motion'
 import { I, Screen, SiteFooter, SiteNav, SiteSprite } from '@/components/site'
 import { chainName, onTempo } from '@/lib/chain'
@@ -52,19 +53,26 @@ const CODE = [
 /** A floating piece of the hero's art: where it sits, how it leans, how it drifts. */
 function Float({
   src,
+  gummy,
   box,
   drift,
   className,
 }: {
-  src: string
+  src?: string
+  /** A person's Gummy (components/gummy.tsx), drawn from this seed, in place of `src`. */
+  gummy?: string
   box: CSSProperties & { '--r'?: string }
   drift?: CSSProperties & { '--t'?: string; '--dl'?: string }
   className?: string
 }) {
   return (
     <div className={className ? `a ${className}` : 'a'} style={box}>
-      {/* biome-ignore lint/performance/noImgElement: pre-sized WebP art, no optimizer needed */}
-      <img src={`/art/${src}.webp`} alt="" style={drift} />
+      {gummy ? (
+        <Face picture={GUMMY} seed={gummy} name="" size={100} className="a-face" style={drift} />
+      ) : (
+        // biome-ignore lint/performance/noImgElement: pre-sized WebP art, no optimizer needed
+        <img src={`/art/${src}.webp`} alt="" style={drift} />
+      )}
     </div>
   )
 }
@@ -129,7 +137,7 @@ export default async function Home() {
               drift={{ '--t': '10s', '--dl': '-4s' }}
             />
             <Float
-              src="avatar-5"
+              gummy="Mia Okafor"
               box={{ width: 78, left: '2.5%', top: 470, '--r': '10deg', transitionDelay: '.3s' }}
               drift={{ '--t': '9s', '--dl': '-1s' }}
             />
@@ -173,7 +181,7 @@ export default async function Home() {
               drift={{ '--t': '7.5s', '--dl': '-2s' }}
             />
             <Float
-              src="avatar-2"
+              gummy="Sam Lee"
               box={{ width: 76, right: '4%', top: 470, '--r': '-6deg', transitionDelay: '.4s' }}
               drift={{ '--t': '8s', '--dl': '-4s' }}
             />
@@ -271,8 +279,7 @@ export default async function Home() {
                 />
               </div>
               <div className="stage-tag t1">
-                {/* biome-ignore lint/performance/noImgElement: pre-sized WebP art */}
-                <img src="/art/avatar-2.webp" alt="" />
+                <Face picture={GUMMY} seed="Sam Lee" name="" size={30} />
                 <span>
                   Sam’s allowance<small>$30.00 a week, from your dollars</small>
                 </span>
@@ -347,13 +354,17 @@ export default async function Home() {
                   ['o3', 'coin-gbp', '-4s'],
                   ['o4', 'coin-eur', '-1s'],
                   ['o5', 'coin-ngn', '-3s'],
-                  ['o6', 'avatar-5', '-5s'],
+                  ['o6', 'gummy', '-5s'],
                 ] as const
               ).map(([spot, art, delay]) => (
                 <span className={`orbit ${spot}`} key={spot}>
                   <i style={{ animationDelay: delay }}>
-                    {/* biome-ignore lint/performance/noImgElement: pre-sized WebP art */}
-                    <img src={`/art/${art}.webp`} alt="" loading="lazy" />
+                    {art === 'gummy' ? (
+                      <Face picture={GUMMY} seed="Amara Eze" name="" size={52} />
+                    ) : (
+                      // biome-ignore lint/performance/noImgElement: pre-sized WebP art
+                      <img src={`/art/${art}.webp`} alt="" loading="lazy" />
+                    )}
                   </i>
                 </span>
               ))}

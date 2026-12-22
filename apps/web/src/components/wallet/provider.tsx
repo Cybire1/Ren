@@ -1,7 +1,7 @@
 'use client'
 
 import type { PasskeyCredentialMetadata } from '@category-labs/mera'
-import type { NetworkId } from '@kova/monad'
+import { cleanPictureCode, type NetworkId } from '@kova/monad'
 import { getNetwork, getToken, STABLECOIN_DEX, type SwapIn } from '@kova/tempo'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { type Address, getAddress, type Hex, isAddress, type LocalAccount } from 'viem'
@@ -53,6 +53,7 @@ import { endSession, sessionAccount, spend, startSession } from '@/lib/wallet/se
 import { payWithTempo, signInWithTempo, signOutOfTempo } from '@/lib/wallet/tempo-id'
 import { lockZone, type ZoneConfig } from '@/lib/wallet/zone'
 import { type KeysValue, useKeys } from './keys-state'
+import { PicturesContext } from './pictures'
 import { isZonePortal, type PrivateValue, usePrivate } from './private-state'
 
 /**
@@ -74,6 +75,8 @@ export interface Profile {
   signer?: Address
   name: string
   currency: DisplayCurrency
+  /** Your picture's code (@kova/monad avatar.ts): initials or an emoji. None means your Gummy. */
+  pic?: string
   /** The Ren passkey that opens this wallet. Absent for a Tempo Account. */
   passkey?: PasskeyCredentialMetadata
   /**
@@ -131,6 +134,8 @@ export interface Contact {
   address: string
   name: string
   currency?: DisplayCurrency
+  /** The picture their link carried, if they chose one. */
+  pic?: string
 }
 
 /** What this browser adds to a payment it made: who it was for and what for. Chain history has neither. */
@@ -222,6 +227,8 @@ interface WalletValue {
   lock: () => void
   setName: (name: string) => void
   setCurrency: (currency: DisplayCurrency) => void
+  /** Your picture: a code from @kova/monad's avatar.ts, or undefined for your Gummy. */
+  setPicture: (code: string | undefined) => void
   renameContact: (address: string, name: string) => void
   signOut: () => void
   refresh: () => Promise<void>
@@ -476,10 +483,12 @@ export function WalletProvider({
       v: 1,
       name: p.name,
       currency: p.currency,
+      ...(p.pic ? { pic: p.pic } : {}),
       contacts: people.map((c) => ({
         address: c.address,
         name: c.name,
         ...(c.currency ? { currency: c.currency } : {}),
+        ...(c.pic ? { pic: c.pic } : {}),
       })),
     }),
     [],
@@ -521,12 +530,18 @@ export function WalletProvider({
       : null
     const people = (backup?.contacts ?? [])
       .filter((c) => isAddress(c.address))
-      .map((c) => ({ ...c, currency: isDisplayCurrency(c.currency) ? c.currency : undefined }))
+      .map((c) => ({
+        ...c,
+        currency: isDisplayCurrency(c.currency) ? c.currency : undefined,
+        pic: cleanPictureCode(c.pic),
+      }))
+    const pic = cleanPictureCode(backup?.pic)
     const next: Profile = {
       address: wallet,
       ...(wallet !== account.address ? { signer: account.address } : {}),
       name: backup?.name ?? '',
       currency: isDisplayCurrency(backup?.currency) ? backup.currency : guessCurrency(),
+      ...(pic ? { pic } : {}),
       passkey: asserted.credential,
       createdAt: Date.now(),
     }
@@ -737,8 +752,14 @@ export function WalletProvider({
       setSaved((current) => {
         const rest = current.filter((c) => c.address.toLowerCase() !== person.address.toLowerCase())
         const known = current.find((c) => c.address.toLowerCase() === person.address.toLowerCase())
+        const pic = person.pic ?? known?.pic
         const next = [
-          { ...known, ...person, name: isUnnamed(person.name) && known ? known.name : person.name },
+          {
+            ...known,
+            ...person,
+            name: isUnnamed(person.name) && known ? known.name : person.name,
+            ...(pic ? { pic } : {}),
+          },
           ...rest,
         ].slice(0, 50)
         if (profile.via === 'tempo') write(peopleKey(profile.address), next)
@@ -936,6 +957,18 @@ export function WalletProvider({
     (currency: DisplayCurrency) => {
       if (!profile) return
       const next = { ...profile, currency }
+      keepProfile(next)
+      backUp(vaultContents(next, saved))
+    },
+    [backUp, keepProfile, profile, saved, vaultContents],
+  )
+
+  const setPicture = useCallback(
+    (code: string | undefined) => {
+      if (!profile) return
+      const { pic: _old, ...rest } = profile
+      const pic = cleanPictureCode(code)
+      const next: Profile = pic ? { ...rest, pic } : rest
       keepProfile(next)
       backUp(vaultContents(next, saved))
     },
@@ -1219,6 +1252,7 @@ export function WalletProvider({
       lock,
       setName,
       setCurrency,
+      setPicture,
       renameContact,
       signOut,
       refresh,
@@ -1273,11 +1307,24 @@ export function WalletProvider({
       lock,
       setName,
       setCurrency,
+      setPicture,
       renameContact,
       signOut,
       refresh,
     ],
   )
 
-  return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>
+  /** The pictures people chose, by address: yours, and the ones your contacts' links carried. */
+  const pictures = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const c of saved) if (c.pic) map.set(c.address.toLowerCase(), c.pic)
+    if (profile?.pic) map.set(profile.address.toLowerCase(), profile.pic)
+    return map
+  }, [profile?.address, profile?.pic, saved])
+
+  return (
+    <WalletContext.Provider value={value}>
+      <PicturesContext.Provider value={pictures}>{children}</PicturesContext.Provider>
+    </WalletContext.Provider>
+  )
 }

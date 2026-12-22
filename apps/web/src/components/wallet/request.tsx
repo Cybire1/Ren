@@ -40,6 +40,7 @@ export function Request() {
       address: profile.address,
       name: profile.name,
       currency: profile.currency,
+      pic: profile.pic,
       amount,
       note: note.trim() || undefined,
     })
@@ -119,6 +120,7 @@ export function Receive() {
     address: profile.address,
     name: profile.name,
     currency: profile.currency,
+    pic: profile.pic,
   })
   const firstName = profile.name.split(' ')[0] || 'me'
   return (

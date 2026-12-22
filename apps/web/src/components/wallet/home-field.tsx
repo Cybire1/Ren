@@ -3,11 +3,12 @@
 import Link from 'next/link'
 import { Awning } from '@/components/awning'
 import { Art, Icon, type IconName } from '@/components/brand'
+import { GUMMY } from '@/components/gummy'
 import { Odometer } from '@/components/odometer'
 import { onTempo } from '@/lib/chain'
 import { baseToNumber, formatLocal, formatUsd, toBase } from '@/lib/wallet/money'
 import { type Entry, isUnnamed, useWallet } from './provider'
-import { Avatar } from './ui'
+import { Avatar, Face } from './ui'
 import { spenders } from './who'
 
 /**
@@ -346,9 +347,9 @@ function DoorArt({ door }: { door: Door }) {
     case 'shared':
       return (
         <span className="door-faces" aria-hidden="true">
-          <Art name="avatar-2" size={64} className="w-face" />
-          <Art name="avatar-5" size={64} className="w-face" />
-          <Art name="avatar-6" size={64} className="w-face" />
+          <Face picture={GUMMY} seed="Mia Okafor" name="" size={64} />
+          <Face picture={GUMMY} seed="Tunde Bello" name="" size={64} />
+          <Face picture={GUMMY} seed="Zara Ahmed" name="" size={64} />
         </span>
       )
   }

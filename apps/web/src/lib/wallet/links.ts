@@ -1,3 +1,4 @@
+import { cleanPictureCode } from '@kova/monad'
 import { isAddress } from 'viem'
 import { type DisplayCurrency, isDisplayCurrency } from './money'
 
@@ -18,6 +19,8 @@ export type Scanned =
       currency?: DisplayCurrency
       amount?: string
       note?: string
+      /** Their picture's code (@kova/monad avatar.ts), if they chose one. */
+      pic?: string
     }
 
 export function parseScanned(raw: string): Scanned | null {
@@ -38,6 +41,7 @@ export function parseScanned(raw: string): Scanned | null {
     const params = new URLSearchParams(person[2] ?? '')
     const cur = params.get('cur')
     const amount = params.get('amount')
+    const pic = cleanPictureCode(params.get('pic'))
     return {
       kind: 'person',
       address: person[1],
@@ -45,6 +49,7 @@ export function parseScanned(raw: string): Scanned | null {
       ...(isDisplayCurrency(cur) ? { currency: cur } : {}),
       ...(amount && /^\d+(\.\d{1,2})?$/.test(amount) ? { amount } : {}),
       ...(params.get('note') ? { note: params.get('note') as string } : {}),
+      ...(pic ? { pic } : {}),
     }
   }
   return null
@@ -59,6 +64,7 @@ export function personLink(
     currency?: DisplayCurrency
     amount?: string
     note?: string
+    pic?: string
   },
 ): string {
   const params = new URLSearchParams()
@@ -66,6 +72,8 @@ export function personLink(
   if (person.currency && person.currency !== 'USD') params.set('cur', person.currency)
   if (person.amount) params.set('amount', person.amount)
   if (person.note) params.set('note', person.note)
+  const pic = cleanPictureCode(person.pic)
+  if (pic) params.set('pic', pic)
   const query = params.toString()
   return `${origin}/to/${person.address}${query ? `?${query}` : ''}`
 }

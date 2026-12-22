@@ -103,6 +103,22 @@
   display: block;
   flex: none;
   border-radius: 50%;
+  overflow: hidden;
+}
+
+/* A picture someone chose instead of their Gummy (components/wallet/ui.tsx Face). */
+.w-face-letters,
+.w-face-emoji {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  user-select: none;
+}
+
+.w-face-letters {
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 
 /* The dock: the app's floating ink pill, Pay in the middle. */

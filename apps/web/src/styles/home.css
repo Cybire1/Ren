@@ -726,8 +726,11 @@ html:has(.rn) {
   opacity: 1;
   transform: translate(var(--px, 0), var(--py, 0)) scale(1) rotate(var(--r, 0deg));
 }
-.rn .a img {
+.rn .a img,
+.rn .a .a-face {
+  display: block;
   width: 100%;
+  height: auto;
   animation: rn-drift var(--t, 9s) ease-in-out infinite;
   animation-delay: var(--dl, 0s);
 }

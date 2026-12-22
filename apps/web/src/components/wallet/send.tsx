@@ -1,5 +1,6 @@
 'use client'
 
+import { cleanPictureCode } from '@kova/monad'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -53,7 +54,7 @@ function story(activity: ReturnType<typeof useWallet>['activity'], address: stri
 
 type Step = 'who' | 'amount' | 'review' | 'sent'
 const order: Step[] = ['who', 'amount', 'review', 'sent']
-type Payee = { address: string; name?: string; currency?: DisplayCurrency }
+type Payee = { address: string; name?: string; currency?: DisplayCurrency; pic?: string }
 type Leg = 'waiting' | 'flying' | 'landed'
 
 /**
@@ -85,6 +86,7 @@ export function SendSheet({ to, privately = false }: { to?: string; privately?: 
           currency: isDisplayCurrency(params.get('cur'))
             ? (params.get('cur') as DisplayCurrency)
             : undefined,
+          pic: cleanPictureCode(params.get('pic')),
         }
       : null
   const validAsk = asked && /^\d+(\.\d{1,2})?$/.test(asked) ? asked : ''
@@ -175,6 +177,7 @@ export function SendSheet({ to, privately = false }: { to?: string; privately?: 
       address: payee.address,
       name,
       ...(theirs ? { currency: theirs } : {}),
+      ...(payee.pic ? { pic: payee.pic } : {}),
     }
     setBusy(true)
     setProblem(null)
@@ -240,7 +243,7 @@ export function SendSheet({ to, privately = false }: { to?: string; privately?: 
                       <Icon name="back" size={20} />
                     </button>
                   )}
-                  <Avatar name={name} id={payee.address} size={44} />
+                  <Avatar name={name} id={payee.address} pic={payee.pic} size={44} />
                   <span className="w-sheet-who">
                     <strong>To {isUnnamed(name) ? short(payee.address) : name}</strong>
                     <small>
@@ -381,7 +384,7 @@ export function SendSheet({ to, privately = false }: { to?: string; privately?: 
                 </div>
                 <ArcRoute
                   you={{ name: profile.name || 'You', id: profile.address }}
-                  them={{ name, id: payee.address }}
+                  them={{ name, id: payee.address, pic: payee.pic }}
                   leg={leg}
                 />
                 <div className="w-sheet-sum">
@@ -713,7 +716,7 @@ function ArcRoute({
   leg,
 }: {
   you: { name: string; id: string }
-  them: { name: string; id: string }
+  them: { name: string; id: string; pic?: string }
   leg: Leg
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -813,7 +816,7 @@ function ArcRoute({
       </span>
       <span className="w-arc-face w-arc-them">
         <span className="w-arc-them-face">
-          <Avatar name={them.name} id={them.id} size={FACE} />
+          <Avatar name={them.name} id={them.id} pic={them.pic} size={FACE} />
           <span className="w-arc-tick">
             <Icon name="check" size={14} />
           </span>
