@@ -39,6 +39,7 @@ export default function Scan() {
           cur: scanned.currency ?? '',
           amount: scanned.amount ?? '',
           note: scanned.note ?? '',
+          pic: scanned.pic ?? '',
         },
       })
   }

@@ -1,3 +1,4 @@
+import { cleanPictureCode } from '@kova/monad'
 import { type Address, isAddress } from 'viem'
 import { webUrl } from './config'
 import type { DisplayCurrency } from './money'
@@ -24,6 +25,8 @@ export type Scanned =
       currency?: DisplayCurrency
       amount?: string
       note?: string
+      /** Their picture's code (@kova/monad avatar.ts), if they chose one. */
+      pic?: string
     }
 
 export function parseScanned(text: string): Scanned | null {
@@ -57,6 +60,7 @@ export function parseScanned(text: string): Scanned | null {
           : undefined,
       amount: amount && /^\d+(\.\d{1,2})?$/.test(amount) ? amount : undefined,
       note: params.get('note') ?? undefined,
+      pic: cleanPictureCode(params.get('pic')),
     }
   }
   return null
@@ -78,9 +82,12 @@ export function personLink(p: {
   currency: DisplayCurrency
   amount?: string
   note?: string
+  pic?: string
 }) {
   const params = new URLSearchParams({ name: p.name, cur: p.currency })
   if (p.amount) params.set('amount', p.amount)
   if (p.note) params.set('note', p.note)
+  const pic = cleanPictureCode(p.pic)
+  if (pic) params.set('pic', pic)
   return `${webUrl}/to/${p.address}?${params.toString()}`
 }

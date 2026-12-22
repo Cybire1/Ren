@@ -1,4 +1,5 @@
 import { createPasskeyWithPrfOutput, getPasskeyPrfOutput, isMeraError } from '@category-labs/mera'
+import { cleanPictureCode } from '@kova/monad'
 import { STABLECOIN_DEX, type SwapIn } from '@kova/tempo'
 import { hkdf } from '@noble/hashes/hkdf.js'
 import { sha256 } from '@noble/hashes/sha2.js'
@@ -25,6 +26,7 @@ import {
   type LocalAccount,
   type TypedDataDefinition,
 } from 'viem'
+import { PicturesContext } from '@/ui/pictures'
 import {
   approverFor,
   getWalletAccount,
@@ -86,6 +88,8 @@ export interface Profile {
    */
   signer?: Address
   currency: DisplayCurrency
+  /** Your picture's code (@kova/monad avatar.ts): initials or an emoji. None means your Gummy. */
+  pic?: string
   /** Whether the key needs biometrics to read. False only on a dev simulator without Face ID. */
   protected: boolean
   /** When the wallet was created on this phone (ms). Older wallets predate this field. */
@@ -119,6 +123,8 @@ export interface Contact {
   address: Address
   name: string
   currency?: DisplayCurrency
+  /** The picture their link carried, if they chose one. */
+  pic?: string
 }
 
 /** A contact we only know by address: shown as "0x12ab…cdef" until you give them a name. */
@@ -163,6 +169,8 @@ interface Wallet {
   restore: () => Promise<Profile>
   setName: (name: string) => Promise<void>
   setCurrency: (currency: DisplayCurrency) => Promise<void>
+  /** Your picture: a code from @kova/monad's avatar.ts, or undefined for your Gummy. */
+  setPicture: (code: string | undefined) => Promise<void>
   addMoney: () => Promise<void>
   payCheckout: (checkout: Checkout) => Promise<Entry>
   send: (to: Contact, amount: bigint, note?: string) => Promise<Entry>
@@ -357,11 +365,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         v: 1,
         name: profile.name,
         currency: profile.currency,
+        ...(profile.pic ? { pic: profile.pic } : {}),
         contacts: savedContacts,
       }).catch(() => {})
     }, 1500)
     return () => clearTimeout(timer)
-  }, [profile?.name, profile?.currency, savedContacts])
+  }, [profile?.name, profile?.currency, profile?.pic, savedContacts])
 
   // The names you gave people, applied to every payment with them, past ones included.
   const named = useMemo(() => {
@@ -642,9 +651,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     const wallet = wallets.find((w) => w.kind === 'personal')?.address ?? account.address
     // Who you are comes back from the vault this passkey sealed, if it sealed one.
     const backup = vault ? await openVault(vault).catch(() => null) : null
-    const restoredContacts = (backup?.contacts ?? []).filter((c) =>
-      isAddress(c.address),
-    ) as Contact[]
+    const restoredContacts = (backup?.contacts ?? [])
+      .filter((c) => isAddress(c.address))
+      .map((c) => {
+        const pic = cleanPictureCode(c.pic)
+        return { ...c, pic } as Contact
+      })
     if (restoredContacts.length) {
       setSavedContacts(restoredContacts)
       await save(CONTACTS, restoredContacts)
@@ -656,6 +668,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       address: wallet,
       ...(isAddressEqual(wallet, account.address) ? {} : { signer: account.address }),
       currency: (backup?.currency as DisplayCurrency | undefined) ?? 'USD',
+      ...(cleanPictureCode(backup?.pic) ? { pic: cleanPictureCode(backup?.pic) } : {}),
       protected: true,
       createdAt: Date.now(),
       passkey: { credentialId: asserted.credentialId },
@@ -684,6 +697,19 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     async (currency: DisplayCurrency) => {
       if (!profile) return
       const next = { ...profile, currency }
+      await save(PROFILE, next)
+      edited.current = true
+      setProfile(next)
+    },
+    [profile],
+  )
+
+  const setPicture = useCallback(
+    async (code: string | undefined) => {
+      if (!profile) return
+      const { pic: _old, ...rest } = profile
+      const pic = cleanPictureCode(code)
+      const next: Profile = pic ? { ...rest, pic } : rest
       await save(PROFILE, next)
       edited.current = true
       setProfile(next)
@@ -728,7 +754,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       // Paying someone by address must not wipe the name you gave them.
       const name =
         isUnnamed(contact.name) && before && !isUnnamed(before.name) ? before.name : contact.name
-      const merged = { ...before, ...contact, name, currency: contact.currency ?? before?.currency }
+      const pic = contact.pic ?? before?.pic
+      const merged = {
+        ...before,
+        ...contact,
+        name,
+        currency: contact.currency ?? before?.currency,
+        ...(pic ? { pic } : {}),
+      }
       const next = [
         merged,
         ...prev.filter((c) => !isAddressEqual(c.address, contact.address)),
@@ -993,6 +1026,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     restore,
     setName,
     setCurrency,
+    setPicture,
     addMoney,
     payCheckout,
     send,
@@ -1010,5 +1044,17 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     otherDollars,
     turnIntoDollars,
   }
-  return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>
+  /** The pictures people chose, by address: yours, and the ones your contacts' links carried. */
+  const pictures = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const c of savedContacts) if (c.pic) map.set(c.address.toLowerCase(), c.pic)
+    if (profile?.pic) map.set(profile.address.toLowerCase(), profile.pic)
+    return map
+  }, [profile?.address, profile?.pic, savedContacts])
+
+  return (
+    <WalletContext.Provider value={value}>
+      <PicturesContext.Provider value={pictures}>{children}</PicturesContext.Provider>
+    </WalletContext.Provider>
+  )
 }

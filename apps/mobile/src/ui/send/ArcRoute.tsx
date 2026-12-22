@@ -40,7 +40,7 @@ export function ArcRoute({
 }: {
   width: number
   you: { name: string; id: string }
-  them: { name: string; id: string }
+  them: { name: string; id: string; pic?: string }
   leg: Leg
 }) {
   const reduced = useReducedMotion()
@@ -135,7 +135,7 @@ export function ArcRoute({
       </View>
       <View style={[styles.person, { right: 0 }]}>
         <Animated.View style={theirFace}>
-          <Avatar name={them.name} id={them.id} size={FACE} />
+          <Avatar name={them.name} id={them.id} pic={them.pic} size={FACE} />
           <Animated.View style={[styles.tick, badge]}>
             <Icon name="check" size={14} color={colors.white} strokeWidth={3} />
           </Animated.View>

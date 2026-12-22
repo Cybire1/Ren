@@ -8,10 +8,13 @@
  * on a frozen card. Anything that changes per payment (amounts, names, card numbers) is set
  * on top in the app's own type, never baked into the images.
  */
+import { readPicture } from '@kova/monad'
 import { Image } from 'expo-image'
 import { type ColorValue, View } from 'react-native'
 import { colors } from '@/lib/theme'
+import { Face } from './Face'
 import { Wordmark } from './Logo'
+import { usePictures } from './pictures'
 import { Txt } from './primitives'
 
 const art = {
@@ -56,15 +59,6 @@ const art = {
     orchid: require('../../assets/art/sparkle-8.png'),
     orange: require('../../assets/art/sparkle-11.png'),
   },
-  faces: [
-    require('../../assets/art/avatar-1.png'),
-    require('../../assets/art/avatar-2.png'),
-    require('../../assets/art/avatar-3.png'),
-    require('../../assets/art/avatar-4.png'),
-    require('../../assets/art/avatar-5.png'),
-    require('../../assets/art/avatar-6.png'),
-    require('../../assets/art/avatar-7.png'),
-  ],
 }
 
 function Art({ source, width, height }: { source: number; width: number; height: number }) {
@@ -276,26 +270,30 @@ export function CardArt({
   )
 }
 
-/** FNV-1a: spreads similar strings (like two 0x addresses) evenly across the faces. */
-function hash(text: string) {
-  let h = 0x811c9dc5
-  for (const c of text.toLowerCase()) {
-    h ^= c.charCodeAt(0)
-    h = Math.imul(h, 0x01000193) >>> 0
-  }
-  return h
-}
-
 /**
- * A friendly face for a person. Picked from their wallet address when there is one (so the
- * same person always looks the same, whatever they are called), else from their name.
+ * Someone's picture: the one they chose, if their link carried it (ui/pictures.ts), or else their
+ * Gummy, worked out from their wallet address so the same person looks the same everywhere.
  */
-export function Avatar({ name, id, size = 56 }: { name: string; id?: string; size?: number }) {
+export function Avatar({
+  name,
+  id,
+  size = 56,
+  pic,
+}: {
+  name: string
+  id?: string
+  size?: number
+  /** A picture code to use, such as one a pay link carries; otherwise it's looked up by `id`. */
+  pic?: string
+}) {
+  const pictures = usePictures()
+  const seed = id || name || '?'
   return (
-    <Art
-      source={art.faces[hash(id || name || '?') % art.faces.length]}
-      width={size}
-      height={size}
+    <Face
+      picture={readPicture(pic ?? pictures.get(seed.toLowerCase()))}
+      seed={seed}
+      name={name}
+      size={size}
     />
   )
 }

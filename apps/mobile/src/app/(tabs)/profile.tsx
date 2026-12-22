@@ -1,9 +1,17 @@
+import {
+  gummyOf,
+  PICTURE_EMOJI,
+  PICTURE_TONES,
+  type Picture,
+  pictureCode,
+  readPicture,
+} from '@kova/monad'
 import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import { router, useLocalSearchParams } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, ScrollView, Share, StyleSheet, View } from 'react-native'
+import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native'
 import Animated, { FadeInUp } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { chainName, isTestnet, network, onTempo, webUrl } from '@/lib/config'
@@ -21,8 +29,9 @@ import { useStall } from '@/lib/stall'
 import { colors } from '@/lib/theme'
 import { vaultSavedAt } from '@/lib/vault'
 import { useWallet } from '@/lib/wallet'
-import { peekEdge, ReniPeek } from '@/ui/art'
+import { Avatar, peekEdge, ReniPeek } from '@/ui/art'
 import { dockClearance } from '@/ui/Dock'
+import { Face } from '@/ui/Face'
 import { Icon, type IconName } from '@/ui/Icon'
 import { PassCode } from '@/ui/PassCode'
 import { CurrencySheet } from '@/ui/ProfileForm'
@@ -63,19 +72,25 @@ export default function Profile() {
   const insets = useSafeAreaInsets()
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [copied, setCopied] = useState(false)
-  const [tray, setTray] = useState<'passkey' | null>(null)
+  const [tray, setTray] = useState<'passkey' | 'picture' | null>(null)
   const [picking, setPicking] = useState(false)
   const [vaultAt, setVaultAt] = useState<number | null>(null)
   useEffect(() => {
     void vaultSavedAt().then(setVaultAt)
   }, [])
-  // Development only: kova://profile?scroll=end opens at the bottom, ?tray=passkey with the tray up.
-  const { scroll, tray: openTray } = useLocalSearchParams<{ scroll?: string; tray?: string }>()
+  // Development only: kova://profile?scroll=end opens at the bottom, ?tray=passkey (or picture,
+  // with &pic=<code> to start the picker on a mode) with that tray up.
+  const {
+    scroll,
+    tray: openTray,
+    pic: devPic,
+  } = useLocalSearchParams<{ scroll?: string; tray?: string; pic?: string }>()
   const scroller = useRef<ScrollView>(null)
   useEffect(() => {
     if (__DEV__ && scroll === 'end')
       setTimeout(() => scroller.current?.scrollToEnd({ animated: false }), 400)
-    if (__DEV__ && openTray === 'passkey') setTimeout(() => setTray('passkey'), 400)
+    if (__DEV__ && (openTray === 'passkey' || openTray === 'picture'))
+      setTimeout(() => setTray(openTray), 400)
   }, [scroll, openTray])
 
   const stats = useMemo(() => {
@@ -90,6 +105,7 @@ export default function Profile() {
     address: profile.address,
     name: profile.name,
     currency: profile.currency,
+    pic: profile.pic,
   })
   const money = currencyInfo[profile.currency]
   const clock = `${Math.floor(session.msLeft / 60_000)}:${String(
@@ -189,6 +205,17 @@ export default function Profile() {
       </View>
 
       <View style={styles.group}>
+        <Row
+          icon="user"
+          lead={<Avatar name={profile.name || 'You'} id={profile.address} size={34} />}
+          label="Picture"
+          onPress={() => setTray('picture')}
+          value={
+            <Txt weight="medium" size={15} color={colors.muted}>
+              {PICTURE_KIND[readPicture(profile.pic).kind]}
+            </Txt>
+          }
+        />
         {profile.demo ? null : (
           <Row
             icon="face"
@@ -350,6 +377,12 @@ export default function Profile() {
         }}
       />
 
+      <Tray open={tray === 'picture'} onClose={() => setTray(null)}>
+        {tray === 'picture' ? (
+          <PicturePicker start={__DEV__ ? devPic : undefined} onDone={() => setTray(null)} />
+        ) : null}
+      </Tray>
+
       <Tray open={tray === 'passkey'} onClose={() => setTray(null)}>
         <View style={styles.trayHead}>
           <Txt weight="bold" size={18} style={{ flex: 1 }}>
@@ -416,6 +449,144 @@ export default function Profile() {
   )
 }
 
+const PICTURE_KIND = { gummy: 'Gummy', initials: 'Initials', emoji: 'Emoji' } as const
+
+/** The emoji in rows of six, so the grid needs no measuring before it draws. */
+const EMOJI_ROWS = Array.from({ length: Math.ceil(PICTURE_EMOJI.length / 6) }, (_, r) =>
+  PICTURE_EMOJI.slice(r * 6, r * 6 + 6),
+)
+
+/**
+ * Choosing your picture: your Gummy (the default, from your address), your initials or an emoji,
+ * each on a colour. Your code and pay link carry it, and your vault keeps it. The web's is
+ * components/wallet/profile.tsx PictureTray.
+ */
+function PicturePicker({ start, onDone }: { start?: string; onDone: () => void }) {
+  const { profile, setPicture } = useWallet()
+  // `start` is development only (?tray=picture&pic=e3-1), so each mode can be screenshotted.
+  const [draft, setDraft] = useState<Picture>(() => readPicture(start ?? profile?.pic))
+  if (!profile) return null
+  const tone = draft.kind === 'gummy' ? gummyOf(profile.address).tone : draft.tone
+  const choose = (kind: Picture['kind']) => {
+    void Haptics.selectionAsync()
+    setDraft(
+      kind === 'gummy'
+        ? { kind }
+        : kind === 'initials'
+          ? { kind, tone }
+          : { kind, tone, emoji: draft.kind === 'emoji' ? draft.emoji : 0 },
+    )
+  }
+  return (
+    <>
+      <View style={styles.trayHead}>
+        <Txt weight="bold" size={18} style={{ flex: 1 }}>
+          Your picture
+        </Txt>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          onPress={onDone}
+          style={styles.close}
+        >
+          <Icon name="close" size={16} />
+        </Pressable>
+      </View>
+      <View style={styles.picFace}>
+        <Face picture={draft} seed={profile.address} name={profile.name || 'You'} size={104} />
+        <Txt size={14} color={colors.muted}>
+          Your code and pay link carry it.
+        </Txt>
+      </View>
+      <View style={styles.seg} accessibilityRole="tablist">
+        {(['gummy', 'initials', 'emoji'] as const).map((kind) => (
+          <Pressable
+            key={kind}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: draft.kind === kind }}
+            onPress={() => choose(kind)}
+            style={[styles.segItem, draft.kind === kind && styles.segOn]}
+          >
+            <Txt
+              weight={draft.kind === kind ? 'semi' : 'medium'}
+              size={14}
+              color={draft.kind === kind ? colors.ink : colors.muted}
+            >
+              {PICTURE_KIND[kind]}
+            </Txt>
+          </Pressable>
+        ))}
+      </View>
+      {draft.kind === 'gummy' ? (
+        <Txt size={13} color={colors.muted} style={{ marginTop: 16, textAlign: 'center' }}>
+          Made from your address, so it’s the same everywhere.
+        </Txt>
+      ) : (
+        <View style={styles.swatches}>
+          {PICTURE_TONES.map((t, i) => (
+            <Pressable
+              key={t.body}
+              accessibilityRole="button"
+              accessibilityLabel={`Colour ${i + 1}`}
+              accessibilityState={{ selected: draft.tone === i }}
+              onPress={() => {
+                void Haptics.selectionAsync()
+                setDraft({ ...draft, tone: i })
+              }}
+              style={[styles.swatchRing, draft.tone === i && { borderColor: RASP }]}
+            >
+              <View style={[styles.swatch, { backgroundColor: t.body }]} />
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {draft.kind === 'emoji' ? (
+        <View style={styles.emoji}>
+          {EMOJI_ROWS.map((row) => (
+            <View key={row.join('')} style={styles.emojiRow}>
+              {row.map((emoji) => {
+                const i = PICTURE_EMOJI.indexOf(emoji)
+                return (
+                  <Pressable
+                    key={emoji}
+                    accessibilityRole="button"
+                    accessibilityLabel={emoji}
+                    accessibilityState={{ selected: draft.emoji === i }}
+                    onPress={() => {
+                      void Haptics.selectionAsync()
+                      setDraft({ ...draft, emoji: i })
+                    }}
+                    style={({ pressed }) => [
+                      styles.emojiCell,
+                      draft.emoji === i && styles.emojiOn,
+                      pressed && { transform: [{ scale: 0.94 }] },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 24 }}>{emoji}</Text>
+                  </Pressable>
+                )
+              })}
+            </View>
+          ))}
+        </View>
+      ) : null}
+      <Pressable
+        accessibilityRole="button"
+        onPress={async () => {
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+          await setPicture(pictureCode(draft))
+          onDone()
+        }}
+        style={({ pressed }) => [styles.go, pressed && { transform: [{ scale: 0.98 }] }]}
+      >
+        <Txt weight="bold" size={16} color={INK}>
+          Save
+        </Txt>
+      </Pressable>
+    </>
+  )
+}
+
 function Stat({ value, label }: { value: string; label: string }) {
   return (
     <Txt size={13} weight="medium" color={inkSoft(0.78)} numberOfLines={1}>
@@ -466,9 +637,10 @@ function Action({
   )
 }
 
-/** One row of a group: an icon in a disc, the label, its value on the right, a chevron. */
+/** One row of a group: an icon in a disc (or a picture), the label, its value on the right, a chevron. */
 function Row({
   icon,
+  lead,
   label,
   sub,
   value,
@@ -476,6 +648,8 @@ function Row({
   onPress,
 }: {
   icon: IconName
+  /** Shown in place of the icon's disc, such as your picture. */
+  lead?: ReactNode
   label: string
   sub?: string
   value?: ReactNode
@@ -489,9 +663,11 @@ function Row({
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}
     >
-      <View style={styles.rowDisc}>
-        <Icon name={icon} size={17} />
-      </View>
+      {lead ?? (
+        <View style={styles.rowDisc}>
+          <Icon name={icon} size={17} />
+        </View>
+      )}
       <View style={{ flex: 1 }}>
         <Txt weight="medium" size={16} numberOfLines={1}>
           {label}
@@ -648,4 +824,37 @@ const styles = StyleSheet.create({
     borderRadius: 27,
     backgroundColor: RASP,
   },
+  picFace: { alignItems: 'center', gap: 10, marginTop: 10 },
+  seg: {
+    flexDirection: 'row',
+    height: 40,
+    marginTop: 16,
+    padding: 3,
+    borderRadius: 20,
+    backgroundColor: RAISED,
+  },
+  segItem: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 17 },
+  segOn: { backgroundColor: '#353033' },
+  swatches: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 },
+  swatchRing: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  swatch: { width: 36, height: 36, borderRadius: 18 },
+  emoji: { gap: 8, marginTop: 14 },
+  emojiRow: { flexDirection: 'row', gap: 8 },
+  emojiCell: {
+    flex: 1,
+    aspectRatio: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 14,
+    backgroundColor: RAISED,
+  },
+  emojiOn: { borderWidth: 2, borderColor: RASP, backgroundColor: '#2A2527' },
 })

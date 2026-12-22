@@ -19,6 +19,7 @@ export default function Receive() {
     address: profile.address,
     name: profile.name,
     currency: profile.currency,
+    pic: profile.pic,
   })
 
   return (

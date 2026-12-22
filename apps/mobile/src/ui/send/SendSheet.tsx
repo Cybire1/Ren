@@ -49,6 +49,8 @@ export type Payee = {
   currency?: string
   amount?: string
   note?: string
+  /** Their picture's code, from their link. */
+  pic?: string
   rename?: boolean
   /** Development only: slide to send by itself, so every state can be screenshotted on a simulator. */
   autoSend?: boolean
@@ -160,7 +162,12 @@ export function SendSheet({
               private: 'both' as const,
             }))
           : await send(
-              { address: to.address, name, currency: theirs ?? undefined },
+              {
+                address: to.address,
+                name,
+                currency: theirs ?? undefined,
+                ...(to.pic ? { pic: to.pic } : {}),
+              },
               amount,
               note.trim() || undefined,
             )
@@ -231,7 +238,7 @@ export function SendSheet({
               style={styles.whoRow}
             >
               <View>
-                <Avatar name={name} id={to.address} size={44} />
+                <Avatar name={name} id={to.address} pic={to.pic} size={44} />
                 <View style={styles.pen}>
                   <Icon name={isUnnamed(name) ? 'plus' : 'pen'} size={10} color={colors.white} />
                 </View>
@@ -403,7 +410,7 @@ export function SendSheet({
             <ArcRoute
               width={inner}
               you={{ name: profile.name, id: profile.address }}
-              them={{ name, id: to.address }}
+              them={{ name, id: to.address, pic: to.pic }}
               leg={leg}
             />
           </View>
@@ -589,6 +596,7 @@ function Who({ onPick }: { onPick: (p: Payee) => void }) {
       currency: scanned.currency,
       amount: scanned.amount,
       note: scanned.note,
+      pic: scanned.pic,
     })
   }
 
@@ -647,7 +655,12 @@ function Who({ onPick }: { onPick: (p: Payee) => void }) {
           onPress={() => go(text)}
           style={({ pressed }) => [styles.direct, pressed && { transform: [{ scale: 0.98 }] }]}
         >
-          <Avatar name={direct.name ?? direct.address} id={direct.address} size={48} />
+          <Avatar
+            name={direct.name ?? direct.address}
+            id={direct.address}
+            pic={direct.kind === 'person' ? direct.pic : undefined}
+            size={48}
+          />
           <View style={{ flex: 1 }}>
             <Txt weight="semi" size={16} color={colors.white}>
               Send to {direct.name || short(direct.address)}

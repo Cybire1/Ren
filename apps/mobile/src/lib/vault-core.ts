@@ -18,7 +18,9 @@ export interface VaultContents {
   v: 1
   name: string
   currency: string
-  contacts: { address: string; name: string; currency?: string }[]
+  /** Your picture's code (@kova/monad avatar.ts). None means your Gummy. */
+  pic?: string
+  contacts: { address: string; name: string; currency?: string; pic?: string }[]
 }
 
 export function vaultKeys(secret: Uint8Array) {

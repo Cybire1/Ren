@@ -1,3 +1,4 @@
+import { cleanPictureCode } from '@kova/monad'
 import { useLocalSearchParams } from 'expo-router'
 import { View } from 'react-native'
 import { getAddress, isAddress } from 'viem'
@@ -16,6 +17,7 @@ export default function SendTo() {
     cur?: string
     amount?: string
     note?: string
+    pic?: string
     rename?: string
     autosend?: string
     privately?: string
@@ -37,6 +39,7 @@ export default function SendTo() {
         currency: params.cur || undefined,
         amount: params.amount || undefined,
         note: params.note || undefined,
+        pic: cleanPictureCode(params.pic),
         rename: params.rename === '1',
         autoSend: __DEV__ && params.autosend === '1',
       }}

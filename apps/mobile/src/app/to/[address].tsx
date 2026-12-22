@@ -30,6 +30,7 @@ export default function PayPerson() {
           ...(person.currency ? { cur: person.currency } : {}),
           ...(person.amount ? { amount: person.amount } : {}),
           ...(person.note ? { note: person.note } : {}),
+          ...(person.pic ? { pic: person.pic } : {}),
         },
       }}
     />

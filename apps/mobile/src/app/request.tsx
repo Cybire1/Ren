@@ -27,6 +27,7 @@ export default function Request() {
     currency: profile.currency,
     amount: fixed,
     note: note.trim() || undefined,
+    pic: profile.pic,
   })
 
   if (ready)
