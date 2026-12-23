@@ -111,6 +111,8 @@ export default async function Home() {
   const login = signedIn ? 'Open Ren' : 'Log in'
   const dollar = onTempo ? 'OUSD' : 'AUSD'
   const zone = zoneSite()
+  // The shared demo shop runs only where its key is set (not on mainnet), so its button shows only there.
+  const demoShop = Boolean(process.env.DEMO_API_KEY)
   return (
     <div className="rn" id="rn">
       <SiteSprite />
@@ -753,11 +755,13 @@ export default async function Home() {
                       <I id="arrow" />
                     </span>
                   </a>
-                  <form action={signInDemo}>
-                    <button type="submit" className="btn b-ghost">
-                      Try the demo shop
-                    </button>
-                  </form>
+                  {demoShop ? (
+                    <form action={signInDemo}>
+                      <button type="submit" className="btn b-ghost">
+                        Try the demo shop
+                      </button>
+                    </form>
+                  ) : null}
                 </div>
               </div>
               <div className="flow">

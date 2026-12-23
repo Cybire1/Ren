@@ -37,10 +37,13 @@ const explain = (error: unknown, fallback: string) =>
 export function SignInForm({
   notice,
   privyAppId,
+  demoShop,
   chainId,
 }: {
   notice?: string
   privyAppId?: string | null
+  /** Whether the shared demo shop runs here; it has no key on mainnet. */
+  demoShop: boolean
   chainId: number
 }) {
   // Without Privy the secret key is the only way in, so it starts open.
@@ -88,14 +91,18 @@ export function SignInForm({
           </button>
         )}
       </div>
-      <div className="auth-or">
-        <span>or</span>
-      </div>
-      <form action={signInDemo}>
-        <Pill type="submit" icon="tap" tone="light" wide>
-          Explore the demo shop
-        </Pill>
-      </form>
+      {demoShop ? (
+        <>
+          <div className="auth-or">
+            <span>or</span>
+          </div>
+          <form action={signInDemo}>
+            <Pill type="submit" icon="tap" tone="light" wide>
+              Explore the demo shop
+            </Pill>
+          </form>
+        </>
+      ) : null}
       <p className="auth-switch">
         New to Ren? <Link href="/wallet">Open the app</Link>
       </p>

@@ -21,6 +21,7 @@ export default async function SignInPage(props: {
     <SignInForm
       notice={notice}
       privyAppId={process.env.PRIVY_APP_ID ?? null}
+      demoShop={Boolean(process.env.DEMO_API_KEY)}
       chainId={chainIdOf(process.env.KOVA_NETWORK === 'mainnet' ? 'mainnet' : 'testnet')}
     />
   )
