@@ -260,21 +260,21 @@ export default async function Home() {
               <div className="kdev l">
                 <Screen
                   src="keys-list"
-                  alt="Your keys: your passkey, Claude with $20.00 a day, Sam with $30.00 a week"
+                  alt="Your keys: your passkey, Claude with $20.00 a day, Sam with $30.00 a week, Tunde with $50.00 a day"
                   eager
                 />
               </div>
               <div className="kdev c">
                 <Screen
                   src="home"
-                  alt="Ren’s home screen: $19.25 available, with Pay, Send and Request"
+                  alt="Ren’s home screen: a $248.50 balance, Pay, Send, Request and Add money, and who can spend"
                   eager
                 />
               </div>
               <div className="kdev r">
                 <Screen
                   src="activity"
-                  alt="Activity: $19.25 in this month, with each payment as it arrived"
+                  alt="Activity: December on a calendar, $290.00 in and $107.70 out, with today’s payments"
                   eager
                 />
               </div>
@@ -315,7 +315,7 @@ export default async function Home() {
               <div className="ph">
                 <Screen
                   src="keys-list"
-                  alt="Keys in Ren: New agent key, Give an allowance, and your keys with what each has left"
+                  alt="Who can spend: your passkey and three keys, with what each has left"
                 />
               </div>
               {/* biome-ignore lint/performance/noImgElement: pre-sized WebP art */}
@@ -402,7 +402,7 @@ export default async function Home() {
                 <div className="ph">
                   <Screen
                     src="key-detail"
-                    alt="Sam’s allowance: $30.00 left of $30.00 this week, with Freeze this key"
+                    alt="Sam’s allowance: $22.00 left of $30 this week, set on Tempo, with Freeze, Limit and Remove"
                   />
                 </div>
                 <span className="stk" style={{ width: 30, right: 52, top: 40 }}>
@@ -436,7 +436,7 @@ export default async function Home() {
                 <div className="ph">
                   <Screen
                     src="agent-detail"
-                    alt="Claude’s key: $20.00 a day, $5.00 at most per payment, asks you above $1.00"
+                    alt="Claude’s key: $14.60 left of $20 today, set on Tempo, and $5.40 paid in the last 7 days"
                   />
                 </div>
                 <span
@@ -508,7 +508,7 @@ export default async function Home() {
               </div>
               <div className="vis">
                 <div className="ph">
-                  <Screen src="receive" alt="Get paid: scan to pay Mia, with her code and link" />
+                  <Screen src="receive" alt="Get paid: scan to pay Tolu, with the code and link" />
                 </div>
                 <span
                   className="stk"
@@ -790,7 +790,7 @@ export default async function Home() {
                     <Screen
                       src="shop-today"
                       top="#f6f1f0"
-                      alt="Mia’s Bakery today: $12.25 taken from 4 payments, $0.00 in card fees"
+                      alt="Mia’s Bakery today: $12.25 from 4 sales, busiest at 6 pm, hour by hour"
                     />
                   </div>
                 </div>
