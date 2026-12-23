@@ -5091,6 +5091,12 @@ button.w-add-chain {
   color: var(--teal);
 }
 
+/* An allowance's and a card's badge are filled with the accent, so their icon stays white. */
+:root[data-theme="dark"] .w-keybadge-allowance,
+:root[data-theme="dark"] .w-keybadge-card {
+  color: #fff;
+}
+
 /* Cobalt carries white: the balance's words and figures, and every icon or word set on it. */
 .w-balance-label,
 .w-balance-whole,
