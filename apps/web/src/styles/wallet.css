@@ -14,10 +14,10 @@
 
 /* Top bar: brand, the Wallet / Shop switch, and you. */
 
-/* The wallet's logo stays small on every screen, as in the app: the page leads, not the brand. */
+/* The wallet's logo stays small on every screen, Home included: the page leads, not the brand. */
 .w-top .brand > svg {
   width: auto;
-  height: 1.375rem;
+  height: 1rem;
 }
 
 .w-top {

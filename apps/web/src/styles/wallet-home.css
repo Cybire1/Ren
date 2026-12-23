@@ -20,8 +20,8 @@
   --amt: 76px;
 }
 
-/* On a phone the field is the top of the page: the wallet's own top bar steps aside. */
-.w-app:has(.hf-page) > .w-top {
+/* On a phone a screen's field is the top of its page, so the top bar steps aside; Home keeps it. */
+.w-app:has(.hf-page:not(:where(.hf-home))) > .w-top {
   display: none;
 }
 
@@ -656,7 +656,7 @@
 
   .w-dock-brand svg {
     width: auto;
-    height: 1.4rem;
+    height: 1.125rem;
   }
 
   .w-dock-pay {
