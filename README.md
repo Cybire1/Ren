@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <sub>Built for Colosseum's Crypto World's Fair, Tempo track. Live on Tempo testnet: test dollars, real speed.</sub>
+  <sub>Built for Colosseum's Crypto World's Fair, Tempo track. Live on Tempo.</sub>
 </p>
 
 <p align="center">
@@ -104,7 +104,7 @@ and on whose behalf, plus the network fee, so nobody needs a gas token to pay fo
 4. Tap **Pay** and scan the code, or point your phone's camera at it. The charge flips to **Paid** in about a second, and the payment prints on the shop's tape.
 5. Back on your wallet's Home, tap **Private**, show it with your passkey and move a few dollars in. Then **Send** to someone with **Send privately** on: Tempo's explorer shows dollars going into the zone, not who they're for.
 
-Everything runs on Tempo's Moderato testnet with test dollars. Ren pays every network fee.
+Payments run on Tempo, and Ren pays every network fee.
 
 ## How a payment works
 
