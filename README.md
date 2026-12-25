@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://renpay.app"><b>Open the live app</b></a> ·
-  <a href="#try-it-in-two-minutes">Try it in two minutes</a> ·
+  <a href="#try-it">Try it</a> ·
   <a href="https://api-production-a594b.up.railway.app/health">API health</a> ·
   <a href="DECISIONS.md">Decisions</a>
 </p>
@@ -25,7 +25,9 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/ren/web-landing.png" alt="Ren's landing page: a till printing a paid receipt for Ada's Bakery" width="100%">
+  <img src="apps/web/public/site/keys-list.webp" alt="Who can spend: your passkey and three keys, with what each has left" width="32%">
+  <img src="apps/web/public/site/home.webp" alt="Ren's home screen: the balance, Pay, Send, Request, Add money, and who can spend" width="32%">
+  <img src="apps/web/public/site/activity.webp" alt="Activity: December on a calendar, with money in, money out and today's payments" width="32%">
 </p>
 
 ## What Ren is
@@ -39,7 +41,7 @@ One network behind a wallet, a terminal, a card and an API.
 | **Shop dashboard** | shops | Today's takings, live. Payments print on a receipt tape the second they land, with the on-chain proof one click away. |
 | **Stalls and tables** | shops | Your menu on a link and a QR code. A table's code puts the table on the order; the buyer's phone lights up and chimes when it's ready, and a full stamp card makes an item free, paid as a $0 checkout that Ren's fee payer sponsors. |
 | **Guest checkout** | people | No wallet yet? Pay a shop with email or Google, then keep the change in a passkey wallet, moved for free. |
-| **Private dollars** | people | A private balance on a Tempo Zone: move dollars in, send them privately, move them out. Tempo sees dollars going into and out of the zone, not who paid whom. Live on the site with Tempo's persistent testnet Zone A ([how it works](docs/zones.md)). |
+| **Private dollars** | people | A private balance on a Tempo Zone: move dollars in, send them privately, move them out. Tempo sees dollars going into and out of the zone, not who paid whom. It runs on Tempo's testnet Zone A, and isn't part of the live app ([how it works](docs/zones.md)). |
 | **Ren Card** | people | An NFC card that pays with a limited Tempo access key: a daily limit, an expiry, and a freeze that stops the next tap. |
 | **Developers** | builders | Payment intents, signed webhooks and secret keys, so any website or till software can take Ren payments. |
 
@@ -51,37 +53,20 @@ and on whose behalf, plus the network fee, so nobody needs a gas token to pay fo
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/screenshots/ren/web-wallet-first-run.png" alt="A new wallet: zero balance, Reni catching a coin, and three things to try"></td>
-    <td width="33%"><img src="docs/screenshots/ren/web-wallet-phone.png" alt="Wallet home on a phone: the balance, Pay, Send, Request and your shop"></td>
-    <td width="33%"><img src="docs/screenshots/ren/web-dashboard-phone.png" alt="The shop dashboard on a phone: taken today, payments, average and card fees"></td>
+    <td width="33%"><img src="apps/web/public/site/paid-receipt.webp" alt="Paid: $3.50 to Mia's Bakery in 2.4 seconds, with a $0.00 fee"></td>
+    <td width="33%"><img src="apps/web/public/site/till-paid.webp" alt="The till: $3.50 paid for a cinnamon bun, settled on Tempo"></td>
+    <td width="33%"><img src="apps/web/public/site/shop-today.webp" alt="The shop's day: $12.25 from 4 sales, hour by hour"></td>
   </tr>
   <tr>
-    <td><sub><b>First run.</b> A new wallet gets one button to add test dollars, and three things to try.</sub></td>
-    <td><sub><b>Wallet.</b> The dollars roll in like a till's wheels, and money that just landed gets a chip.</sub></td>
-    <td><sub><b>Shop.</b> Taken today, live, with $0.00 in card fees.</sub></td>
+    <td><sub><b>Wallet.</b> Paid, with how long it took, the fee and what's left.</sub></td>
+    <td><sub><b>Till.</b> The shop sees it's paid once it settles on Tempo.</sub></td>
+    <td><sub><b>Shop.</b> Today's sales, hour by hour.</sub></td>
   </tr>
 </table>
 
-<img src="docs/screenshots/ren/web-dashboard.png" alt="The shop dashboard on a desk: real Tempo testnet payments printing on the live tape" width="100%">
+The names and amounts in these pictures are samples.
 
-<img src="docs/screenshots/ren/web-wallet-desktop.png" alt="The wallet on a desk: sidebar, balance, Pay, and recent payments" width="100%">
-
-**On iOS.** The same wallet and the shop's till, in the Expo app:
-
-<table>
-  <tr>
-    <td width="33%"><img src="docs/screenshots/ren/app-welcome.png" alt="The iOS app's welcome: the Ren wordmark, Reni flying a paper plane between two shops, and Create my wallet"></td>
-    <td width="33%"><img src="docs/screenshots/ren/app-first-run.png" alt="The iOS app's first run: an honest $0.00, Add $5 free, Reni, and three things to try"></td>
-    <td width="33%" valign="top"><img src="docs/screenshots/ren/app-home-recent.png" alt="Home on iOS: your shop's day and the payments that just arrived"></td>
-  </tr>
-  <tr>
-    <td><sub><b>Welcome.</b> One passkey, no seed phrase.</sub></td>
-    <td><sub><b>First run</b> on iOS.</sub></td>
-    <td><sub><b>Home.</b> Your shop's day and who just paid you.</sub></td>
-  </tr>
-</table>
-
-**Private dollars.** A private balance on Tempo's testnet Zone A, in the same wallet:
+**Private dollars.** A private balance on Tempo's testnet Zone A, with test dollars. It isn't part of the live app:
 
 <table>
   <tr>
@@ -96,13 +81,15 @@ and on whose behalf, plus the network fee, so nobody needs a gas token to pay fo
   </tr>
 </table>
 
-## Try it in two minutes
+## Try it
 
-1. Open **[the live app](https://web-production-acdb.up.railway.app)** and choose **Explore the demo shop**. You land on a shop's dashboard and its live tape.
-2. Choose **Charge**, type an amount and start the charge. A QR code appears.
-3. On your phone, open the same site and choose **Create my wallet**. Face ID or your fingerprint makes the passkey. Then **Add $5, free**.
-4. Tap **Pay** and scan the code, or point your phone's camera at it. The charge flips to **Paid** in about a second, and the payment prints on the shop's tape.
-5. Back on your wallet's Home, tap **Private**, show it with your passkey and move a few dollars in. Then **Send** to someone with **Send privately** on: Tempo's explorer shows dollars going into the zone, not who they're for.
+You need two devices, one to pay and one to be the shop, and a few real dollars.
+
+1. On your phone, open **[your wallet](https://renpay.app/wallet)** and choose **Create my wallet**. Face ID or your fingerprint makes the passkey.
+2. Choose **Add money** and send a few OUSD on Tempo to your address. It's real money, so start small.
+3. On the other device, open **[your shop](https://renpay.app/wallet/shop?go=open)**, create a wallet there too and give the shop a name.
+4. In the shop, choose **Charge**, type an amount and start the charge. A QR code appears.
+5. On your phone, tap **Pay** and scan the code. The charge flips to **Paid** once it settles on Tempo, and the sale shows up in the shop.
 
 Payments run on Tempo, and Ren pays every network fee.
 
@@ -142,7 +129,7 @@ chip, an agent's is sealed by Ren, and an allowance's is made on the other perso
 | Passkeys and P-256 keys | Wallets come from a passkey (Face ID) through WebAuthn PRF, with no seed phrase; an allowance accepted in a browser is a P-256 key that never leaves it |
 | Access keys with limits | Cards and staff phones hold keys with a spending limit, an expiry and a freeze |
 | ~0.5 s blocks, deterministic finality | Paid means paid: no confirmations to wait for, no reorg to unwind |
-| Dollar stablecoins | Prices, balances and settlement in dollars (AlphaUSD on testnet, USDC on mainnet) |
+| Dollar stablecoins | Prices, balances and settlement in dollars (OUSD, unless a charge asks for another) |
 | Zones (preview) | Private balances on Tempo's testnet Zone A: encrypted deposits, a private RPC that answers each wallet only about itself, withdrawals back on Tempo in seconds ([docs/zones.md](docs/zones.md)) |
 
 ## Measured, not estimated
